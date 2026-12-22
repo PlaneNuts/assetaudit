@@ -8,13 +8,21 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
 
-#: templates/audits.html.twig:90
+#: templates/audit.html.twig:163 templates/audits.html.twig:98
 #, php-format
 msgid "%1$d-%2$d of %3$d"
 msgstr ""
 
 #: templates/config.html.twig:49
 msgid "A scanned code matches"
+msgstr ""
+
+#: templates/audit.html.twig:30
+msgid "Add the items that match this audit since it was started or last refreshed? Nothing is removed."
+msgstr ""
+
+#: templates/audit.html.twig:36 templates/audit_start.html.twig:20
+msgid "All audits"
 msgstr ""
 
 #: src/AuditList.php:45
@@ -25,7 +33,11 @@ msgstr ""
 msgid "Also match a Fields plugin field"
 msgstr ""
 
-#: setup.php:54 src/Audit.php:42 src/Profile.php:29
+#: src/AuditManager.php:274
+msgid "Another open audit already covers some of these entities and item types."
+msgstr ""
+
+#: setup.php:57 src/Audit.php:45 src/Profile.php:29
 msgid "Asset audit"
 msgstr ""
 
@@ -33,23 +45,45 @@ msgstr ""
 msgid "Asset audit configuration"
 msgstr ""
 
+#: src/AuditManager.php:320
+#, php-format
+msgid "Audit %1$s is already open for %2$s in %3$s. Complete or cancel it first."
+msgstr ""
+
+#: src/AuditManager.php:209
+#, php-format
+msgid "Audit of %1$s on %2$s"
+msgstr ""
+
 #: templates/config.html.twig:15
 msgid "Audits"
 msgstr ""
 
-#: src/Audit.php:59
+#: src/Audit.php:62
 msgid "Cancelled"
 msgstr ""
 
-#: templates/audits.html.twig:61
+#: templates/audit_start.html.twig:10 templates/audit_start.html.twig:73
+msgid "Choose an entity and at least one item type to see how many items will be expected."
+msgstr ""
+
+#: src/AuditManager.php:187
+msgid "Choose an entity you are working in."
+msgstr ""
+
+#: src/AuditManager.php:197
+msgid "Choose at least one item type from the list."
+msgstr ""
+
+#: templates/audits.html.twig:69
 msgid "Closed"
 msgstr ""
 
-#: src/Audit.php:101
+#: src/Audit.php:104
 msgid "Complete, cancel and reopen any audit of my entities; un-count any line"
 msgstr ""
 
-#: src/Audit.php:58
+#: src/Audit.php:61
 msgid "Completed"
 msgstr ""
 
@@ -61,11 +95,15 @@ msgstr ""
 msgid "Core hardware and active custom asset definitions that have financial information (it holds the date of last physical inventory) and a location."
 msgstr ""
 
-#: src/Audit.php:92
+#: src/Audit.php:95
 msgid "Count"
 msgstr ""
 
-#: templates/audits.html.twig:62
+#: templates/audit.html.twig:69
+msgid "Counted"
+msgstr ""
+
+#: templates/audits.html.twig:70
 msgid "Counted / expected"
 msgstr ""
 
@@ -75,6 +113,28 @@ msgstr ""
 
 #: templates/config.html.twig:57
 msgid "Exact match, only on items of the entities you are working in."
+msgstr ""
+
+#: templates/audit.html.twig:68
+msgid "Expected"
+msgstr ""
+
+#: templates/audit_start.html.twig:9
+#, php-format
+msgid "Expected items: %s"
+msgstr ""
+
+#: templates/audit.html.twig:56
+msgid "Expected list frozen"
+msgstr ""
+
+#: front/audit.form.php:73
+#, php-format
+msgid "Expected list refreshed: %1$d item(s) added, %2$d unexpected item(s) now expected."
+msgstr ""
+
+#: templates/audit.html.twig:117
+msgid "Expected location"
 msgstr ""
 
 #: templates/config.html.twig:63
@@ -89,7 +149,7 @@ msgstr ""
 msgid "Fields plugin field"
 msgstr ""
 
-#: templates/audits.html.twig:38
+#: templates/audits.html.twig:46
 msgid "Filter"
 msgstr ""
 
@@ -101,7 +161,19 @@ msgstr ""
 msgid "For example legacyinventoryids, from the table glpi_plugin_fields_computerlegacyinventoryids."
 msgstr ""
 
-#: templates/audits.html.twig:57
+#: src/AuditView.php:288
+msgid "In the trash bin"
+msgstr ""
+
+#: src/AuditView.php:56 templates/audit.html.twig:71
+msgid "In transit"
+msgstr ""
+
+#: templates/audit_start.html.twig:52
+msgid "Include sub-entities"
+msgstr ""
+
+#: templates/audit.html.twig:52 templates/audit_start.html.twig:58 templates/audits.html.twig:65
 msgid "Item types"
 msgstr ""
 
@@ -109,7 +181,7 @@ msgstr ""
 msgid "Item types that can be audited"
 msgstr ""
 
-#: src/Audit.php:100
+#: src/Audit.php:103
 msgid "Manage"
 msgstr ""
 
@@ -117,23 +189,68 @@ msgstr ""
 msgid "Maximum items in one cart"
 msgstr ""
 
-#: templates/audits.html.twig:48
+#: src/AuditView.php:289
+msgid "Moved out of the audited entities"
+msgstr ""
+
+#: templates/audits.html.twig:56
 msgid "No audit found."
+msgstr ""
+
+#: templates/audit.html.twig:104
+msgid "No expected item is in transit."
+msgstr ""
+
+#: templates/audit_start.html.twig:31
+msgid "No item type can be audited. Ask an administrator to configure the plugin."
+msgstr ""
+
+#: src/AuditView.php:287
+msgid "No longer exists"
+msgstr ""
+
+#: templates/audit.html.twig:104
+msgid "Nothing remains to be counted."
+msgstr ""
+
+#: templates/audit.html.twig:143
+#, php-format
+msgid "Now: %s"
 msgstr ""
 
 #: src/Config.php:345
 msgid "One of the selected statuses does not exist."
 msgstr ""
 
-#: src/Audit.php:56
+#: templates/audit_start.html.twig:55
+msgid "Only sub-entities your profile covers are included."
+msgstr ""
+
+#: src/Audit.php:59
 msgid "Open"
 msgstr ""
 
-#: src/Audit.php:57
+#: templates/audit_start.html.twig:39
+msgid "Optional: generated from the entity and date"
+msgstr ""
+
+#: templates/audit.html.twig:20
+msgid "Partial view"
+msgstr ""
+
+#: src/Audit.php:60
 msgid "Processing"
 msgstr ""
 
-#: src/Audit.php:93
+#: templates/audit.html.twig:31
+msgid "Refresh expected list"
+msgstr ""
+
+#: src/AuditView.php:55 templates/audit.html.twig:70
+msgid "Remaining"
+msgstr ""
+
+#: src/Audit.php:96
 msgid "Scan and submit items in open audits; un-count my own lines"
 msgstr ""
 
@@ -141,27 +258,43 @@ msgstr ""
 msgid "Scanning"
 msgstr ""
 
-#: src/Audit.php:89
+#: src/Audit.php:92
 msgid "See audits of my entities, their progress and results, and download them"
+msgstr ""
+
+#: templates/audit.html.twig:120
+msgid "Shipment"
 msgstr ""
 
 #: templates/config.html.twig:61
 msgid "Skipped for item types that do not have this container."
 msgstr ""
 
-#: src/Audit.php:96
+#: templates/audit.html.twig:19
+msgid "Some entities of this audit are outside the entities you work in: lists and counters only show your part."
+msgstr ""
+
+#: src/Audit.php:99
 msgid "Start"
 msgstr ""
 
-#: src/Audit.php:97
+#: front/audit.form.php:93 templates/audits.html.twig:21
+msgid "Start an audit"
+msgstr ""
+
+#: src/Audit.php:100
 msgid "Start audits and refresh their expected list; complete or cancel my own audits"
 msgstr ""
 
-#: templates/audits.html.twig:60
+#: templates/audit_start.html.twig:83
+msgid "Start the audit"
+msgstr ""
+
+#: templates/audits.html.twig:68
 msgid "Started"
 msgstr ""
 
-#: templates/audits.html.twig:59
+#: templates/audit.html.twig:54 templates/audits.html.twig:67
 msgid "Started by"
 msgstr ""
 
@@ -169,9 +302,30 @@ msgstr ""
 msgid "Statuses left out of the expected list"
 msgstr ""
 
+#: src/AuditManager.php:278
+msgid "The audit could not be started. The error was logged."
+msgstr ""
+
+#: front/audit.form.php:55
+msgid "The audit was started and its expected list frozen."
+msgstr ""
+
 #: src/Config.php:359
 #, php-format
 msgid "The cart size must be between %1$d and %2$d items."
+msgstr ""
+
+#: src/AuditManager.php:510
+msgid "The expected list could not be refreshed. The error was logged."
+msgstr ""
+
+#: src/AuditManager.php:203
+#, php-format
+msgid "The name may have at most %d characters."
+msgstr ""
+
+#: templates/audit_start.html.twig:11
+msgid "The preview is not available."
 msgstr ""
 
 #: src/Config.php:304
@@ -179,6 +333,30 @@ msgstr ""
 msgid "These item types cannot be audited: %s"
 msgstr ""
 
-#: templates/audits.html.twig:72
+#: src/AuditManager.php:472
+msgid "This audit is not open."
+msgstr ""
+
+#: templates/audit.html.twig:72
+msgid "Unexpected"
+msgstr ""
+
+#: templates/audit.html.twig:73
+msgid "Unknown codes"
+msgstr ""
+
+#: src/AuditManager.php:455
+msgid "You are not allowed to refresh this audit."
+msgstr ""
+
+#: src/AuditManager.php:181
+msgid "You are not allowed to start audits."
+msgstr ""
+
+#: templates/audit_start.html.twig:29
+msgid "You are not working in any entity your profile covers."
+msgstr ""
+
+#: templates/audit.html.twig:46 templates/audits.html.twig:80
 msgid "and sub-entities"
 msgstr ""

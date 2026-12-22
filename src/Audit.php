@@ -25,6 +25,9 @@ class Audit extends CommonDBTM
 
     public $dohistory = true;
 
+    /** No "Item successfully added" message: the plugin's pages say what happened. */
+    public $auto_message_on_action = false;
+
     /** Scan, submit and un-count own lines in open audits (SPEC §6). */
     public const COUNT  = 256;
     /** Start audits, refresh the expected list; complete or cancel own audits. */

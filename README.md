@@ -7,8 +7,8 @@ physical inventory** set to today and its **location** corrected. While counting
 remains (downloadable); on completion, the variances.
 
 - GLPI 11.0.x (tested target: 11.0.14), PHP 8.2+
-- Status: **0.1.0, in development**. The skeleton (rights, configuration, audit list) is in place;
-  starting, counting and results follow in the next versions.
+- Status: **0.2.0, in development**. Audits can be started and their remaining items listed;
+  counting, undo, completion, results and downloads follow in the next versions.
 
 ## Install
 
@@ -42,6 +42,16 @@ the active profile covers, whatever the "+" (sub-entities) setting of the entity
 **Count, Start and Manage do not require the Update right on assets**: a counter can set the
 inventory date and location of assets in their entities without being able to edit those assets
 otherwise. They must still be able to see the item type.
+
+## Starting an audit
+
+*Tools > Asset audits > Start an audit* (Start right). Choose the entity (and whether to include
+its sub-entities) and the item types; the form shows how many items will be expected. Starting
+freezes that list. It can't overlap an open audit on the same entity and item type.
+*Refresh expected list* adds items that match later (for example, new purchases).
+
+If the **transitmanager** plugin is active, items in transit are listed separately and don't count
+as remaining.
 
 ## Configuration (Setup > Plugins > Asset audit, or the button on the audit list)
 

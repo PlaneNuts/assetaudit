@@ -13,12 +13,20 @@
     <div class="card mb-3">
         <div class="card-header">
             <h3 class="card-title"><i class="ti ti-clipboard-check me-2"></i>{{ title }}</h3>
-            {% if config_url is not empty %}
+            {% if config_url is not empty or start_url is not empty %}
                 <div class="card-actions">
-                    <a href="{{ config_url }}" class="btn btn-sm btn-outline-secondary">
-                        <i class="ti ti-settings"></i>
-                        <span>{{ __('Configuration') }}</span>
-                    </a>
+                    {% if start_url is not empty %}
+                        <a href="{{ start_url }}" class="btn btn-sm btn-primary">
+                            <i class="ti ti-plus"></i>
+                            <span>{{ __('Start an audit', 'assetaudit') }}</span>
+                        </a>
+                    {% endif %}
+                    {% if config_url is not empty %}
+                        <a href="{{ config_url }}" class="btn btn-sm btn-outline-secondary">
+                            <i class="ti ti-settings"></i>
+                            <span>{{ __('Configuration') }}</span>
+                        </a>
+                    {% endif %}
                 </div>
             {% endif %}
         </div>
@@ -65,7 +73,7 @@
                     <tbody>
                         {% for row in rows %}
                             <tr>
-                                <td>{{ row.name is not empty ? row.name : ('#' ~ row.id) }}</td>
+                                <td><a href="{{ row.url }}">{{ row.name is not empty ? row.name : ('#' ~ row.id) }}</a></td>
                                 <td>
                                     {{ row.entity }}
                                     {% if row.subentities %}

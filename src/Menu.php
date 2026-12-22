@@ -41,11 +41,16 @@ class Menu extends CommonGLPI
             return false;
         }
 
+        $links = ['search' => Audit::getSearchURL(false)];
+        if (Audit::canStart()) {
+            $links['add'] = Audit::getFormURL(false);
+        }
+
         return [
             'title' => self::getMenuName(),
             'page'  => Audit::getSearchURL(false),
             'icon'  => self::getIcon(),
-            'links' => ['search' => Audit::getSearchURL(false)],
+            'links' => $links,
         ];
     }
 }

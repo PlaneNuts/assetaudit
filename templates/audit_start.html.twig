@@ -1,0 +1,89 @@
+{#
+ # assetaudit plugin for GLPI: start an audit (SPEC.md §9.2)
+ # Choices are built on the server (AuditManager); the POST validates them again.
+ #}
+<div class="container-fluid">
+    <form method="post" action="{{ form_url }}" id="assetaudit-start"
+          data-preview-url="{{ preview_url }}"
+          data-strings="{{ {
+              'expected': __('Expected items: %s', 'assetaudit'),
+              'choose': __('Choose an entity and at least one item type to see how many items will be expected.', 'assetaudit'),
+              'error': __('The preview is not available.', 'assetaudit'),
+          }|json_encode }}">
+        <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
+
+        <div class="card mb-3">
+            <div class="card-header">
+                <h3 class="card-title"><i class="ti ti-clipboard-check me-2"></i>{{ title }}</h3>
+                <div class="card-actions">
+                    <a href="{{ list_url }}" class="btn btn-sm btn-outline-secondary">
+                        <i class="ti ti-list"></i><span>{{ __('All audits', 'assetaudit') }}</span>
+                    </a>
+                </div>
+            </div>
+            <div class="card-body">
+                {% if entities is empty or itemtypes is empty %}
+                    <div class="alert alert-warning mb-0">
+                        <i class="ti ti-alert-triangle me-1"></i>
+                        {% if entities is empty %}
+                            {{ __('You are not working in any entity your profile covers.', 'assetaudit') }}
+                        {% else %}
+                            {{ __('No item type can be audited. Ask an administrator to configure the plugin.', 'assetaudit') }}
+                        {% endif %}
+                    </div>
+                {% else %}
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label" for="assetaudit-name">{{ __('Name') }}</label>
+                            <input type="text" class="form-control" id="assetaudit-name" name="name" maxlength="255"
+                                   placeholder="{{ __('Optional: generated from the entity and date', 'assetaudit') }}">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label required" for="assetaudit-entity">{{ __('Entity') }}</label>
+                            <select class="form-select" id="assetaudit-entity" name="entities_id" required>
+                                {% for id, label in entities %}
+                                    <option value="{{ id }}" {{ id == active ? 'selected' : '' }}>{{ label }}</option>
+                                {% endfor %}
+                            </select>
+                            <div class="form-check mt-2">
+                                <input class="form-check-input" type="checkbox" id="assetaudit-subentities"
+                                       name="include_subentities" value="1" checked>
+                                <label class="form-check-label" for="assetaudit-subentities">
+                                    {{ __('Include sub-entities', 'assetaudit') }}
+                                </label>
+                            </div>
+                            <div class="form-text">{{ __('Only sub-entities your profile covers are included.', 'assetaudit') }}</div>
+                        </div>
+                        <div class="col-12">
+                            <div class="form-label required">{{ __('Item types', 'assetaudit') }}</div>
+                            {% for key, label in itemtypes %}
+                                <div class="form-check form-check-inline">
+                                    <input class="form-check-input" type="checkbox" name="itemtypes[]" value="{{ key }}"
+                                           id="assetaudit-type-{{ loop.index }}">
+                                    <label class="form-check-label" for="assetaudit-type-{{ loop.index }}">{{ label }}</label>
+                                </div>
+                            {% endfor %}
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label" for="assetaudit-comment">{{ __('Comments') }}</label>
+                            <textarea class="form-control" id="assetaudit-comment" name="comment" rows="2"></textarea>
+                        </div>
+                        <div class="col-12">
+                            <div class="alert alert-info mb-0" id="assetaudit-preview" aria-live="polite">
+                                {{ __('Choose an entity and at least one item type to see how many items will be expected.', 'assetaudit') }}
+                            </div>
+                        </div>
+                    </div>
+                {% endif %}
+            </div>
+            {% if entities is not empty and itemtypes is not empty %}
+                <div class="card-footer text-end">
+                    <button type="submit" name="start" value="1" class="btn btn-primary">
+                        <i class="ti ti-player-play"></i>
+                        <span>{{ __('Start the audit', 'assetaudit') }}</span>
+                    </button>
+                </div>
+            {% endif %}
+        </div>
+    </form>
+</div>

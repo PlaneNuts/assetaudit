@@ -1,0 +1,175 @@
+{#
+ # assetaudit plugin for GLPI: audit page (SPEC.md §9.3)
+ # P1: header, counters, refresh, remaining and in-transit lists. Counting comes in 0.3.0.
+ #}
+{% set status_class = {
+    'open': 'bg-blue-lt',
+    'busy': 'bg-yellow-lt',
+    'completed': 'bg-green-lt',
+    'cancelled': 'bg-secondary-lt',
+} %}
+
+<div class="container-fluid">
+    <div class="card mb-3">
+        <div class="card-header">
+            <h3 class="card-title">
+                <i class="ti ti-clipboard-check me-2"></i>{{ audit.name }}
+                <span class="badge {{ status_class[audit.status] ?? 'bg-secondary-lt' }} ms-2">{{ audit.status_label }}</span>
+                {% if audit.partial %}
+                    <span class="badge bg-orange-lt ms-1" title="{{ __('Some entities of this audit are outside the entities you work in: lists and counters only show your part.', 'assetaudit') }}">
+                        {{ __('Partial view', 'assetaudit') }}
+                    </span>
+                {% endif %}
+            </h3>
+            <div class="card-actions">
+                {% if can_refresh %}
+                    <form method="post" action="{{ form_url }}" class="d-inline">
+                        <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="id" value="{{ audit.id }}">
+                        <button type="submit" name="refresh" value="1" class="btn btn-sm btn-outline-primary"
+                                data-assetaudit-confirm="{{ __('Add the items that match this audit since it was started or last refreshed? Nothing is removed.', 'assetaudit') }}">
+                            <i class="ti ti-refresh"></i><span>{{ __('Refresh expected list', 'assetaudit') }}</span>
+                        </button>
+                    </form>
+                {% endif %}
+                <a href="{{ list_url }}" class="btn btn-sm btn-outline-secondary">
+                    <i class="ti ti-list"></i><span>{{ __('All audits', 'assetaudit') }}</span>
+                </a>
+            </div>
+        </div>
+        <div class="card-body">
+            <dl class="row mb-0">
+                <dt class="col-sm-3">{{ __('Entity') }}</dt>
+                <dd class="col-sm-9">
+                    {{ audit.entity }}
+                    {% if audit.include_subentities %}
+                        <span class="text-muted">({{ __('and sub-entities', 'assetaudit') }})</span>
+                    {% endif %}
+                    {% if audit.entities|length > 1 %}
+                        <div class="small text-muted">{{ audit.entities|join(' · ') }}</div>
+                    {% endif %}
+                </dd>
+                <dt class="col-sm-3">{{ __('Item types', 'assetaudit') }}</dt>
+                <dd class="col-sm-9">{{ audit.itemtypes|join(', ') }}</dd>
+                <dt class="col-sm-3">{{ __('Started by', 'assetaudit') }}</dt>
+                <dd class="col-sm-9">{{ audit.starter }}, {{ audit.date_creation|formatted_datetime }}</dd>
+                <dt class="col-sm-3">{{ __('Expected list frozen', 'assetaudit') }}</dt>
+                <dd class="col-sm-9">{{ audit.date_snapshot|formatted_datetime }}</dd>
+                {% if audit.comment is not empty %}
+                    <dt class="col-sm-3">{{ __('Comments') }}</dt>
+                    <dd class="col-sm-9">{{ audit.comment|nl2br }}</dd>
+                {% endif %}
+            </dl>
+        </div>
+    </div>
+
+    <div class="row row-cards mb-3">
+        {% for key, label in {
+            'expected': __('Expected', 'assetaudit'),
+            'counted': __('Counted', 'assetaudit'),
+            'remaining': __('Remaining', 'assetaudit'),
+            'in_transit': __('In transit', 'assetaudit'),
+            'unexpected': __('Unexpected', 'assetaudit'),
+            'unknown': __('Unknown codes', 'assetaudit'),
+        } %}
+            <div class="col-6 col-md-4 col-xl-2">
+                <div class="card card-sm">
+                    <div class="card-body">
+                        <div class="text-muted small">{{ label }}</div>
+                        <div class="h2 mb-0 {{ key == 'remaining' ? 'text-primary' : '' }}">{{ counters[key] }}</div>
+                    </div>
+                </div>
+            </div>
+        {% endfor %}
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <ul class="nav nav-tabs card-header-tabs">
+                {% for key, label in views %}
+                    {% if key != 'transit' or transit_available %}
+                        <li class="nav-item">
+                            <a class="nav-link {{ key == view ? 'active' : '' }}" href="{{ view_urls[key] }}">
+                                {{ label }}
+                                <span class="badge bg-secondary-lt ms-1">{{ key == 'transit' ? counters.in_transit : counters.remaining }}</span>
+                            </a>
+                        </li>
+                    {% endif %}
+                {% endfor %}
+            </ul>
+        </div>
+        {% if rows is empty %}
+            <div class="card-body text-muted">
+                <i class="ti ti-info-circle me-1"></i>
+                {{ view == 'transit' ? __('No expected item is in transit.', 'assetaudit') : __('Nothing remains to be counted.', 'assetaudit') }}
+            </div>
+        {% else %}
+            <div class="table-responsive">
+                <table class="table table-hover card-table">
+                    <thead>
+                        <tr>
+                            <th>{{ __('Type') }}</th>
+                            <th>{{ __('Name') }}</th>
+                            <th>{{ __('ID') }}</th>
+                            <th>{{ __('Serial number') }}</th>
+                            <th>{{ __('Inventory number') }}</th>
+                            <th>{{ __('User') }}</th>
+                            <th>{{ __('Expected location', 'assetaudit') }}</th>
+                            <th>{{ __('Entity') }}</th>
+                            {% if view == 'transit' %}
+                                <th>{{ __('Shipment', 'assetaudit') }}</th>
+                            {% endif %}
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in rows %}
+                            <tr>
+                                <td>{{ row.type }}</td>
+                                <td>
+                                    {% if row.url is not empty %}
+                                        <a href="{{ row.url }}">{{ row.name is not empty ? row.name : ('#' ~ row.id) }}</a>
+                                    {% else %}
+                                        {{ row.name is not empty ? row.name : ('#' ~ row.id) }}
+                                    {% endif %}
+                                </td>
+                                <td>{{ row.id }}</td>
+                                <td>{{ row.serial }}</td>
+                                <td>{{ row.otherserial }}</td>
+                                <td>{{ row.user }}</td>
+                                <td>
+                                    {{ row.expected_location }}
+                                    {% if row.current_location != row.expected_location and row.current_location is not empty %}
+                                        <div class="small text-muted">{{ __('Now: %s', 'assetaudit')|format(row.current_location) }}</div>
+                                    {% endif %}
+                                </td>
+                                <td>{{ row.entity }}</td>
+                                {% if view == 'transit' %}
+                                    <td>{{ row.transit }}</td>
+                                {% endif %}
+                                <td>
+                                    {% if row.drift is not empty %}
+                                        <span class="badge bg-orange-lt">{{ drift_labels[row.drift] }}</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% endif %}
+        {% if total > 0 %}
+            <div class="card-footer d-flex align-items-center">
+                <span class="text-muted">{{ __('%1$d-%2$d of %3$d', 'assetaudit')|format(first, last, total) }}</span>
+                <div class="ms-auto">
+                    {% if prev_url is not empty %}
+                        <a class="btn btn-sm btn-outline-secondary" href="{{ prev_url }}"><i class="ti ti-chevron-left"></i>{{ __('Previous') }}</a>
+                    {% endif %}
+                    {% if next_url is not empty %}
+                        <a class="btn btn-sm btn-outline-secondary" href="{{ next_url }}">{{ __('Next') }}<i class="ti ti-chevron-right"></i></a>
+                    {% endif %}
+                </div>
+            </div>
+        {% endif %}
+    </div>
+</div>

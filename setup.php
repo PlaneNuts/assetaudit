@@ -16,7 +16,7 @@ use Glpi\Plugin\Hooks;
 use GlpiPlugin\Assetaudit\Menu;
 use GlpiPlugin\Assetaudit\Profile as AuditProfile;
 
-define('PLUGIN_ASSETAUDIT_VERSION', '0.1.0');
+define('PLUGIN_ASSETAUDIT_VERSION', '0.2.0');
 
 // Minimal GLPI version, inclusive
 define('PLUGIN_ASSETAUDIT_MIN_GLPI_VERSION', '11.0.0');
@@ -43,6 +43,9 @@ function plugin_init_assetaudit(): void
         // Not installed / not active: the tables may not exist, don't touch the database.
         return;
     }
+
+    // Confirmation dialogs and the start form preview (public/js/assetaudit.js, no inline JS).
+    $PLUGIN_HOOKS[Hooks::ADD_JAVASCRIPT]['assetaudit'] = ['js/assetaudit.js'];
 }
 
 /**

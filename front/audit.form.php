@@ -1,0 +1,147 @@
+<?php
+
+/**
+ * -------------------------------------------------------------------------
+ * assetaudit plugin for GLPI
+ * -------------------------------------------------------------------------
+ *
+ * Audit page and start form (SPEC.md §9.2, §9.3).
+ *
+ *   GET                     start form (Start right)
+ *   POST start=1            start an audit, then show it
+ *   GET  ?id=N[&view=remaining|transit&start=K]   audit page
+ *   POST refresh=1, id=N    refresh the expected list (Start or Manage, audit open)
+ *
+ * GLPI 11: served through the Symfony router; the firewall requires an authenticated session
+ * and CheckCsrfListener checks the CSRF token of every POST.
+ */
+
+use Glpi\Application\View\TemplateRenderer;
+use Glpi\Exception\Http\AccessDeniedHttpException;
+use Glpi\Exception\Http\NotFoundHttpException;
+use GlpiPlugin\Assetaudit\Audit;
+use GlpiPlugin\Assetaudit\AuditException;
+use GlpiPlugin\Assetaudit\AuditManager;
+use GlpiPlugin\Assetaudit\AuditView;
+use GlpiPlugin\Assetaudit\Menu;
+use GlpiPlugin\Assetaudit\TransitInfo;
+
+/** @var array $CFG_GLPI */
+global $CFG_GLPI;
+
+if (!Plugin::isPluginActive('assetaudit') || !Audit::canView()) {
+    throw new AccessDeniedHttpException();
+}
+
+/**
+ * The audit named by the request, if the user may see it; 404 otherwise (an audit outside the
+ * user's entities looks exactly like one that does not exist).
+ */
+$load_audit = static function (int $id): Audit {
+    $audit = new Audit();
+    if ($id <= 0 || !$audit->getFromDB($id) || !$audit->canViewItem()) {
+        throw new NotFoundHttpException();
+    }
+    return $audit;
+};
+
+// ---- Start an audit -------------------------------------------------------------------
+if (isset($_POST['start'])) {
+    if (!Audit::canStart()) {
+        throw new AccessDeniedHttpException();
+    }
+    try {
+        $audits_id = AuditManager::start($_POST);
+        Session::addMessageAfterRedirect(__s('The audit was started and its expected list frozen.', 'assetaudit'));
+        Html::redirect(Audit::getFormURLWithID($audits_id));
+    } catch (AuditException $e) {
+        Session::addMessageAfterRedirect(htmlescape($e->getMessage()), false, ERROR);
+        Html::redirect(Audit::getFormURL());
+    }
+    return;
+}
+
+// ---- Refresh the expected list ----------------------------------------------------------
+if (isset($_POST['refresh'])) {
+    $audit = $load_audit((int) ($_POST['id'] ?? 0));
+    if (!Audit::canStart() && !Audit::canManage()) {
+        throw new AccessDeniedHttpException();
+    }
+    try {
+        $result = AuditManager::refresh($audit);
+        Session::addMessageAfterRedirect(htmlescape(sprintf(
+            __('Expected list refreshed: %1$d item(s) added, %2$d unexpected item(s) now expected.', 'assetaudit'),
+            $result['added'],
+            $result['reclassified']
+        )));
+    } catch (AuditException $e) {
+        Session::addMessageAfterRedirect(htmlescape($e->getMessage()), false, ERROR);
+    }
+    Html::redirect(Audit::getFormURLWithID((int) $audit->getID()));
+    return;
+}
+
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
+    throw new \Glpi\Exception\Http\BadRequestHttpException();
+}
+
+// ---- Start form -----------------------------------------------------------------------
+if (!isset($_GET['id'])) {
+    if (!Audit::canStart()) {
+        throw new AccessDeniedHttpException();
+    }
+    $title = __('Start an audit', 'assetaudit');
+    Html::header($title, '', 'tools', Menu::class);
+    TemplateRenderer::getInstance()->display('@assetaudit/audit_start.html.twig', [
+        'title'       => $title,
+        'entities'    => AuditManager::getEntityChoices(),
+        'active'      => (int) ($_SESSION['glpiactive_entity'] ?? -1),
+        'itemtypes'   => AuditManager::getItemtypeChoices(),
+        'form_url'    => Audit::getFormURL(),
+        'preview_url' => $CFG_GLPI['root_doc'] . '/plugins/assetaudit/ajax/preview.php',
+        'list_url'    => Audit::getSearchURL(),
+    ]);
+    Html::footer();
+    return;
+}
+
+// ---- Audit page -----------------------------------------------------------------------
+$audit = $load_audit((int) $_GET['id']);
+$view  = (string) ($_GET['view'] ?? AuditView::VIEW_REMAINING);
+if (!isset(AuditView::getViewChoices()[$view])) {
+    $view = AuditView::VIEW_REMAINING;
+}
+
+$audit_view = new AuditView($audit);
+$page       = $audit_view->getPage($view, (int) ($_GET['start'] ?? 0));
+$base_url   = Audit::getFormURLWithID((int) $audit->getID());
+$url        = static fn(array $params): string => $base_url . '&' . http_build_query($params);
+
+$start = $page['start'];
+$limit = $page['limit'];
+$total = $page['total'];
+$is_open = $audit->fields['status'] === Audit::STATUS_OPEN;
+
+Html::header((string) $audit->fields['name'], '', 'tools', Menu::class);
+TemplateRenderer::getInstance()->display('@assetaudit/audit.html.twig', [
+    'audit'        => $audit_view->getHeader(),
+    'counters'     => $audit_view->getCounters(),
+    'view'         => $view,
+    'views'        => AuditView::getViewChoices(),
+    'view_urls'    => array_combine(
+        array_keys(AuditView::getViewChoices()),
+        array_map(static fn(string $key) => $url(['view' => $key]), array_keys(AuditView::getViewChoices()))
+    ),
+    'transit_available' => TransitInfo::isAvailable(),
+    'rows'         => $page['rows'],
+    'drift_labels' => AuditView::getDriftLabels(),
+    'total'        => $total,
+    'first'        => $total > 0 ? $start + 1 : 0,
+    'last'         => min($start + $limit, $total),
+    'prev_url'     => $start > 0 ? $url(['view' => $view, 'start' => max(0, $start - $limit)]) : '',
+    'next_url'     => $start + $limit < $total ? $url(['view' => $view, 'start' => $start + $limit]) : '',
+    'form_url'     => Audit::getFormURL(),
+    'list_url'     => Audit::getSearchURL(),
+    'can_refresh'  => $is_open && (Audit::canStart() || Audit::canManage()),
+]);
+Html::footer();

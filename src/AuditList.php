@@ -81,6 +81,7 @@ final class AuditList
             $rows[] = [
                 'id'           => $id,
                 'name'         => (string) ($audit['name'] ?? ''),
+                'url'          => Audit::getFormURLWithID($id),
                 'entity'       => Dropdown::getDropdownName('glpi_entities', (int) $audit['entities_id']),
                 'subentities'  => (bool) $audit['include_subentities'],
                 'itemtypes'    => self::getItemtypeNames($id),

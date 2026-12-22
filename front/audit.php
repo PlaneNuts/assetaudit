@@ -46,6 +46,7 @@ TemplateRenderer::getInstance()->display('@assetaudit/audits.html.twig', [
     'statuses'   => AuditList::getStatusFilterChoices(),
     'action_url' => AuditList::getUrl(),
     'config_url' => Session::haveRight(Config::$rightname, READ) ? Config::getConfigFormUrl() : '',
+    'start_url'  => Audit::canStart() ? Audit::getFormURL() : '',
     'total'      => $total,
     'first'      => $total > 0 ? $start + 1 : 0,
     'last'       => min($start + $limit, $total),
