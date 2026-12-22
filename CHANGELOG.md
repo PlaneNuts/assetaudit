@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.0 (unreleased): optional location and shelf labels
+## 1.2.0 (2026-12-22): optional location and shelf labels
 
 - **The location is optional.** The count screen starts on *Keep each item's current location*:
   counting then sets the date of last physical inventory only, and leaves the location alone (no
