@@ -26,6 +26,8 @@ final class AuditView
 
     public const VIEW_REMAINING = 'remaining';
     public const VIEW_TRANSIT   = 'transit';
+    public const VIEW_COUNTED   = 'counted';
+    public const VIEW_UNKNOWN   = 'unknown';
 
     public const DRIFT_PURGED  = 'purged';
     public const DRIFT_DELETED = 'deleted';
@@ -54,6 +56,8 @@ final class AuditView
         return [
             self::VIEW_REMAINING => __('Remaining', 'assetaudit'),
             self::VIEW_TRANSIT   => __('In transit', 'assetaudit'),
+            self::VIEW_COUNTED   => __('Counted', 'assetaudit'),
+            self::VIEW_UNKNOWN   => __('Unknown codes', 'assetaudit'),
         ];
     }
 
@@ -139,6 +143,7 @@ final class AuditView
         return [
             'expected'   => $this->countLines(["$lines.is_expected" => 1]),
             'counted'    => $this->countLines(["$lines.is_expected" => 1, "$lines.is_counted" => 1]),
+            'counted_all' => $this->countLines(["$lines.is_counted" => 1]),
             'remaining'  => $this->countLines($open + TransitInfo::getInTransitCriteria(false), true),
             'in_transit' => $this->countLines($open + TransitInfo::getInTransitCriteria(true), true),
             'unexpected' => $this->countLines(["$lines.is_expected" => 0]),
@@ -158,22 +163,30 @@ final class AuditView
         /** @var \DBmysql $DB */
         global $DB;
 
-        $lines = Install::TABLE_LINES;
-        $where = ["$lines.is_expected" => 1, "$lines.is_counted" => 0]
-            + TransitInfo::getInTransitCriteria($view === self::VIEW_TRANSIT);
+        if ($view === self::VIEW_UNKNOWN) {
+            return $this->getUnknownPage($start);
+        }
 
-        $total = $this->countLines($where, true);
+        $lines = Install::TABLE_LINES;
+        $where = $view === self::VIEW_COUNTED
+            ? ["$lines.is_counted" => 1]
+            : ["$lines.is_expected" => 1, "$lines.is_counted" => 0]
+                + TransitInfo::getInTransitCriteria($view === self::VIEW_TRANSIT);
+
+        $total = $this->countLines($where, $view !== self::VIEW_COUNTED);
         $start = $start >= $total ? 0 : max(0, $start);
 
         $criteria = [
             'SELECT' => ["$lines.*"],
             'FROM'   => $lines,
             'WHERE'  => $this->getLineCriteria() + $where,
-            'ORDER'  => ["$lines.itemtype", "$lines.snap_name", "$lines.items_id"],
+            'ORDER'  => $view === self::VIEW_COUNTED
+                ? ["$lines.date_counted DESC", "$lines.id DESC"]
+                : ["$lines.itemtype", "$lines.snap_name", "$lines.items_id"],
             'START'  => $start,
             'LIMIT'  => self::PAGE_SIZE,
         ];
-        if (TransitInfo::isAvailable()) {
+        if (TransitInfo::isAvailable() && $view !== self::VIEW_COUNTED) {
             $criteria['LEFT JOIN'] = TransitInfo::getLinesJoin();
         }
 
@@ -273,6 +286,17 @@ final class AuditView
                 'entity'            => Dropdown::getDropdownName('glpi_entities', (int) ($data['entities_id'] ?? 0)),
                 'drift'             => $drift,
                 'transit'           => $with_transit ? ($transit[$itemtype][$id] ?? (string) ($line['in_transit'] ?? '')) : '',
+                // Count data (Counted view).
+                'is_expected'       => (int) $line['is_expected'] === 1,
+                'counted_location'  => self::getLocationName((int) $line['locations_id_counted']),
+                'counter'           => (int) $line['users_id_counter'] > 0 ? getUserName((int) $line['users_id_counter']) : '',
+                'date_counted'      => (string) ($line['date_counted'] ?? ''),
+                'method'            => (string) ($line['method'] ?? ''),
+                'moved_count'       => (int) $line['moved_count'],
+                'relocated'         => $line['written_locations_id'] !== null,
+                'prev_location'     => self::getLocationName((int) $line['prev_locations_id']),
+                'counted_in_transit' => (string) ($line['in_transit'] ?? ''),
+                'warnings'          => self::decodeWarnings($line['warnings'] ?? null),
             ];
         }
         return $rows;
@@ -288,6 +312,48 @@ final class AuditView
             self::DRIFT_DELETED => __('In the trash bin', 'assetaudit'),
             self::DRIFT_MOVED   => __('Moved out of the audited entities', 'assetaudit'),
         ];
+    }
+
+    /**
+     * @return string[]
+     */
+    private static function decodeWarnings(mixed $json): array
+    {
+        $warnings = json_decode((string) $json, true);
+        return is_array($warnings) ? array_values(array_filter($warnings, 'is_string')) : [];
+    }
+
+    /**
+     * Unknown codes (SPEC §3): not tied to an entity, shown to everyone who can see the audit.
+     *
+     * @return array{rows: array<int, array<string, mixed>>, total: int, start: int, limit: int}
+     */
+    private function getUnknownPage(int $start): array
+    {
+        /** @var \DBmysql $DB */
+        global $DB;
+
+        $where = ['plugin_assetaudit_audits_id' => $this->audits_id];
+        $total = countElementsInTable(Install::TABLE_UNKNOWNCODES, $where);
+        $start = $start >= $total ? 0 : max(0, $start);
+        $rows  = [];
+        foreach (
+            $DB->request([
+                'FROM'  => Install::TABLE_UNKNOWNCODES,
+                'WHERE' => $where,
+                'ORDER' => ['date_creation DESC', 'id DESC'],
+                'START' => $start,
+                'LIMIT' => self::PAGE_SIZE,
+            ]) as $row
+        ) {
+            $rows[] = [
+                'code'     => (string) $row['code'],
+                'location' => self::getLocationName((int) $row['locations_id']),
+                'user'     => getUserName((int) $row['users_id']),
+                'date'     => (string) ($row['date_creation'] ?? ''),
+            ];
+        }
+        return ['rows' => $rows, 'total' => $total, 'start' => $start, 'limit' => self::PAGE_SIZE];
     }
 
     private static function getLocationName(int $locations_id): string

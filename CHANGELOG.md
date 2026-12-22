@@ -1,6 +1,30 @@
 # Changelog
 
-## 0.2.0 (unreleased): P1 start and expected list
+## 0.3.0 (unreleased): P2 counting
+
+- **Count screen** on open audits (Count right): choose where you are counting, then scan
+  (serial, inventory number, immobilization number, Fields plugin field) or find items by name or
+  GLPI ID for damaged labels (marked *Manual*). When a code matches several items you choose one.
+- **Server-side cart** per user and audit: closing the browser, logging out or using another
+  device loses nothing. Rows show already counted, unexpected and in-transit items; a row can be
+  removed. Cart size limited by the configuration.
+- **Submit cart**: each item is written in its own transaction. The *Date of last physical
+  inventory* is set to today (the financial information record is created when missing), and the
+  location is set to the cart's location when it differs (on inventory-managed items GLPI then
+  locks the location field, like a manual edit). What was there before is kept for undo (0.4.0).
+  Items that fail stay in the cart with the reason; the others go through.
+- **Unexpected items** (other item type, other entity of yours, or created after the snapshot)
+  are counted and listed with an *Unexpected* badge. **Unknown codes** are recorded with
+  location, user and date. **Duplicates** are counted once: at another location the newest
+  location wins and the move is noted; at the same location nothing changes.
+- **Items in transit** get their date but keep their location (receive them in transitmanager).
+  A location GLPI would not offer in the item's entity is not applied either; both are shown as
+  warnings.
+- Audit page: *Counted* and *Unknown codes* tabs.
+- Fix: *Refresh expected list* twice within the same second said "This audit is not open". The
+  open-audit guard now uses a counter column (`revision`) that always changes.
+
+## 0.2.0 (unreleased): P1 start and expected list (tested)
 
 - **Start an audit** (Start right): name (optional, generated from the entity and date),
   entity from the ones you work in, *include sub-entities* (ticked by default; only those your

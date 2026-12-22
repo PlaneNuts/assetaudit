@@ -10,6 +10,7 @@ namespace GlpiPlugin\Assetaudit;
 
 use CommonDBTM;
 use Dropdown;
+use Glpi\DBAL\QueryExpression;
 use Glpi\DBAL\QueryFunction;
 use Glpi\DBAL\QueryParam;
 use Glpi\DBAL\QuerySubQuery;
@@ -461,16 +462,14 @@ final class AuditManager
 
         $DB->beginTransaction();
         try {
-            // Guard: the audit must be open, and the row lock serialises concurrent refreshes and
-            // later status changes (SPEC §7, same pattern as submit).
-            $DB->update(
-                Install::TABLE_AUDITS,
-                ['date_snapshot' => $_SESSION['glpi_currenttime'], 'date_mod' => $_SESSION['glpi_currenttime']],
-                ['id' => $audits_id, 'status' => Audit::STATUS_OPEN]
-            );
-            if ($DB->affectedRows() !== 1) {
+            if (!self::guardOpen($audits_id)) {
                 throw new AuditException(__('This audit is not open.', 'assetaudit'));
             }
+            $DB->update(
+                Install::TABLE_AUDITS,
+                ['date_snapshot' => $_SESSION['glpi_currenttime']],
+                ['id' => $audits_id]
+            );
 
             $added        = [];
             $reclassified = 0;
@@ -516,6 +515,28 @@ final class AuditManager
     /* ------------------------------------------------------------------ */
     /* Helpers                                                             */
     /* ------------------------------------------------------------------ */
+
+    /**
+     * Inside a transaction: lock the audit row and check that the audit is open (SPEC §7, step 1
+     * of submit). Concurrent writers on the same audit (submits, refresh, complete, cancel) wait
+     * for each other on the row lock. `revision` always changes, so affectedRows() is reliable
+     * (MySQL counts only rows whose values actually changed).
+     */
+    public static function guardOpen(int $audits_id): bool
+    {
+        /** @var \DBmysql $DB */
+        global $DB;
+
+        $DB->update(
+            Install::TABLE_AUDITS,
+            [
+                'revision' => new QueryExpression(\DBmysql::quoteName('revision') . ' + 1'),
+                'date_mod' => $_SESSION['glpi_currenttime'],
+            ],
+            ['id' => $audits_id, 'status' => Audit::STATUS_OPEN]
+        );
+        return $DB->affectedRows() === 1;
+    }
 
     /**
      * @return int[]

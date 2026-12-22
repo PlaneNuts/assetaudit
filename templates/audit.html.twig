@@ -1,6 +1,7 @@
 {#
  # assetaudit plugin for GLPI: audit page (SPEC.md §9.3)
- # P1: header, counters, refresh, remaining and in-transit lists. Counting comes in 0.3.0.
+ # Header, counters, refresh, count screen (cart: ajax/cart.php through public/js/assetaudit.js;
+ # submit is a normal POST), and the remaining / in-transit / counted / unknown lists.
  #}
 {% set status_class = {
     'open': 'bg-blue-lt',
@@ -83,6 +84,87 @@
         {% endfor %}
     </div>
 
+    {% if can_count %}
+        <div class="card mb-3" id="assetaudit-count"
+             data-cart-url="{{ cart_url }}" data-audit="{{ audit.id }}"
+             data-strings="{{ {
+                 'empty': __('Your cart is empty. Scan items to add them.', 'assetaudit'),
+                 'remove': __('Remove', 'assetaudit'),
+                 'choose': __('Several items match %s. Choose one:', 'assetaudit'),
+                 'none': __('No item found.', 'assetaudit'),
+                 'add': __('Add', 'assetaudit'),
+                 'error': __('The server did not answer. Try again.', 'assetaudit'),
+                 'manual': __('Manual', 'assetaudit'),
+                 'count': __('%s item(s) in your cart', 'assetaudit'),
+             }|json_encode }}">
+            <div class="card-header">
+                <h3 class="card-title"><i class="ti ti-barcode me-2"></i>{{ __('Count', 'assetaudit') }}</h3>
+            </div>
+            <div class="card-body">
+                {% if locations is empty %}
+                    <div class="alert alert-warning mb-0">{{ __('No location is available in the entities of this audit you work in.', 'assetaudit') }}</div>
+                {% else %}
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <label class="form-label required" for="assetaudit-location">{{ __('Where are you counting?', 'assetaudit') }}</label>
+                            <select class="form-select" id="assetaudit-location">
+                                <option value="0">{{ __('Choose a location', 'assetaudit') }}</option>
+                                {% for id, label in locations %}
+                                    <option value="{{ id }}">{{ label }}</option>
+                                {% endfor %}
+                            </select>
+                            <div class="form-text">{{ __('Counted items get this location. You can change it between scans; it applies when you submit.', 'assetaudit') }}</div>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="assetaudit-scan">{{ __('Scan', 'assetaudit') }}</label>
+                            <input type="text" class="form-control" id="assetaudit-scan" autocomplete="off" maxlength="255"
+                                   placeholder="{{ __('Scan or type a serial or inventory number, then Enter', 'assetaudit') }}" disabled>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="assetaudit-search">{{ __('Find by name or ID', 'assetaudit') }}</label>
+                            <input type="search" class="form-control" id="assetaudit-search" autocomplete="off" maxlength="255"
+                                   placeholder="{{ __('For damaged or missing labels', 'assetaudit') }}" disabled>
+                        </div>
+                        <div class="col-12">
+                            <div id="assetaudit-message" class="small" aria-live="polite"></div>
+                            <div id="assetaudit-choices" class="mt-2" hidden></div>
+                        </div>
+                    </div>
+                {% endif %}
+            </div>
+            {% if locations is not empty %}
+                <div class="table-responsive">
+                    <table class="table table-sm card-table mb-0">
+                        <thead>
+                            <tr>
+                                <th>{{ __('Type') }}</th>
+                                <th>{{ __('Name') }}</th>
+                                <th>{{ __('ID') }}</th>
+                                <th>{{ __('Serial number') }}</th>
+                                <th>{{ __('Inventory number') }}</th>
+                                <th>{{ __('Current location', 'assetaudit') }}</th>
+                                <th></th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody id="assetaudit-cart"></tbody>
+                    </table>
+                </div>
+                <div class="card-footer d-flex align-items-center">
+                    <span class="text-muted" id="assetaudit-cart-count"></span>
+                    <form method="post" action="{{ form_url }}" class="ms-auto">
+                        <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="id" value="{{ audit.id }}">
+                        <button type="submit" name="submit" value="1" class="btn btn-primary" id="assetaudit-submit" disabled
+                                data-assetaudit-confirm="{{ __('Count the items of your cart? Their date of last physical inventory is set to today and their location to the one you chose.', 'assetaudit') }}">
+                            <i class="ti ti-check"></i><span>{{ __('Submit cart', 'assetaudit') }}</span>
+                        </button>
+                    </form>
+                </div>
+            {% endif %}
+        </div>
+    {% endif %}
+
     <div class="card">
         <div class="card-header">
             <ul class="nav nav-tabs card-header-tabs">
@@ -91,7 +173,12 @@
                         <li class="nav-item">
                             <a class="nav-link {{ key == view ? 'active' : '' }}" href="{{ view_urls[key] }}">
                                 {{ label }}
-                                <span class="badge bg-secondary-lt ms-1">{{ key == 'transit' ? counters.in_transit : counters.remaining }}</span>
+                                <span class="badge bg-secondary-lt ms-1">{{ {
+                                    'remaining': counters.remaining,
+                                    'transit': counters.in_transit,
+                                    'counted': counters.counted_all,
+                                    'unknown': counters.unknown,
+                                }[key] }}</span>
                             </a>
                         </li>
                     {% endif %}
@@ -101,7 +188,96 @@
         {% if rows is empty %}
             <div class="card-body text-muted">
                 <i class="ti ti-info-circle me-1"></i>
-                {{ view == 'transit' ? __('No expected item is in transit.', 'assetaudit') : __('Nothing remains to be counted.', 'assetaudit') }}
+                {{ {
+                    'remaining': __('Nothing remains to be counted.', 'assetaudit'),
+                    'transit': __('No expected item is in transit.', 'assetaudit'),
+                    'counted': __('Nothing has been counted yet.', 'assetaudit'),
+                    'unknown': __('No unknown code was scanned.', 'assetaudit'),
+                }[view] }}
+            </div>
+        {% elseif view == 'unknown' %}
+            <div class="table-responsive">
+                <table class="table table-hover card-table">
+                    <thead>
+                        <tr>
+                            <th>{{ __('Code', 'assetaudit') }}</th>
+                            <th>{{ __('Location') }}</th>
+                            <th>{{ __('Scanned by', 'assetaudit') }}</th>
+                            <th>{{ __('Date') }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in rows %}
+                            <tr>
+                                <td><code>{{ row.code }}</code></td>
+                                <td>{{ row.location }}</td>
+                                <td>{{ row.user }}</td>
+                                <td class="text-nowrap">{{ row.date|formatted_datetime }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% elseif view == 'counted' %}
+            <div class="table-responsive">
+                <table class="table table-hover card-table">
+                    <thead>
+                        <tr>
+                            <th>{{ __('Type') }}</th>
+                            <th>{{ __('Name') }}</th>
+                            <th>{{ __('ID') }}</th>
+                            <th>{{ __('Serial number') }}</th>
+                            <th>{{ __('Counted in', 'assetaudit') }}</th>
+                            <th>{{ __('Counted by', 'assetaudit') }}</th>
+                            <th>{{ __('Date') }}</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in rows %}
+                            <tr>
+                                <td>{{ row.type }}</td>
+                                <td>
+                                    {% if row.url is not empty %}
+                                        <a href="{{ row.url }}">{{ row.name is not empty ? row.name : ('#' ~ row.id) }}</a>
+                                    {% else %}
+                                        {{ row.name is not empty ? row.name : ('#' ~ row.id) }}
+                                    {% endif %}
+                                </td>
+                                <td>{{ row.id }}</td>
+                                <td>{{ row.serial }}</td>
+                                <td>
+                                    {{ row.counted_location }}
+                                    {% if row.relocated %}
+                                        <div class="small text-muted">{{ __('Was: %s', 'assetaudit')|format(row.prev_location is not empty ? row.prev_location : '-') }}</div>
+                                    {% endif %}
+                                </td>
+                                <td>{{ row.counter }}</td>
+                                <td class="text-nowrap">{{ row.date_counted|formatted_datetime }}</td>
+                                <td>
+                                    {% if not row.is_expected %}
+                                        <span class="badge bg-purple-lt">{{ __('Unexpected', 'assetaudit') }}</span>
+                                    {% endif %}
+                                    {% if row.relocated %}
+                                        <span class="badge bg-blue-lt">{{ __('Relocated', 'assetaudit') }}</span>
+                                    {% endif %}
+                                    {% if row.moved_count > 0 %}
+                                        <span class="badge bg-yellow-lt">{{ __('Recounted elsewhere (%d)', 'assetaudit')|format(row.moved_count) }}</span>
+                                    {% endif %}
+                                    {% if row.method == 'manual' %}
+                                        <span class="badge bg-secondary-lt">{{ __('Manual', 'assetaudit') }}</span>
+                                    {% endif %}
+                                    {% for warning in row.warnings %}
+                                        <span class="badge bg-orange-lt">{{ warning_labels[warning] ?? warning }}</span>
+                                    {% endfor %}
+                                    {% if row.drift is not empty %}
+                                        <span class="badge bg-orange-lt">{{ drift_labels[row.drift] }}</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
             </div>
         {% else %}
             <div class="table-responsive">

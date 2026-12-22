@@ -7,8 +7,8 @@ physical inventory** set to today and its **location** corrected. While counting
 remains (downloadable); on completion, the variances.
 
 - GLPI 11.0.x (tested target: 11.0.14), PHP 8.2+
-- Status: **0.2.0, in development**. Audits can be started and their remaining items listed;
-  counting, undo, completion, results and downloads follow in the next versions.
+- Status: **0.3.0, in development**. Audits can be started and counted; undo, completion,
+  results and downloads follow in the next versions.
 
 ## Install
 
@@ -52,6 +52,22 @@ freezes that list. It can't overlap an open audit on the same entity and item ty
 
 If the **transitmanager** plugin is active, items in transit are listed separately and don't count
 as remaining.
+
+## Counting
+
+On an open audit (Count right), choose the location you are counting in, then scan items (or
+find them by name or ID) into your cart and **Submit cart**. Your cart is kept on the server until
+you submit it. For each counted item:
+
+- its *Date of last physical inventory* (financial information) is set to today; the financial
+  information record is created if the item has none;
+- its location is set to the one you chose, if different. On items managed by automatic
+  inventory, GLPI then **locks the location field** (as for any manual edit), so the agent and
+  location rules no longer change it. Asset business rules run as on a manual edit.
+
+Items not on the expected list are counted as *unexpected*; codes that match nothing are kept as
+*unknown codes*. An item counted twice keeps the newest location. Items in transit keep their
+location.
 
 ## Configuration (Setup > Plugins > Asset audit, or the button on the audit list)
 

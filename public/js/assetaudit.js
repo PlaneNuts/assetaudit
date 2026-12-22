@@ -86,3 +86,298 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     update();
 });
+
+/**
+ * Count screen (SPEC.md §7 "Scan", §9.3): location, scan, manual search and the user's cart,
+ * all through ajax/cart.php (POST, CSRF token from GLPI's meta tag in the X-Glpi-Csrf-Token
+ * header). The cart lives on the server: every answer carries it and the table is rebuilt from
+ * it, so a closed tab or another device loses nothing. Scans are queued so fast scanners keep
+ * their order. Data is always inserted with textContent, never as HTML.
+ */
+document.addEventListener('DOMContentLoaded', () => {
+    const card = document.getElementById('assetaudit-count');
+    if (card === null) {
+        return;
+    }
+
+    const location   = document.getElementById('assetaudit-location');
+    const scan       = document.getElementById('assetaudit-scan');
+    const search     = document.getElementById('assetaudit-search');
+    const message    = document.getElementById('assetaudit-message');
+    const choicesBox = document.getElementById('assetaudit-choices');
+    const tbody      = document.getElementById('assetaudit-cart');
+    const counter    = document.getElementById('assetaudit-cart-count');
+    const submit     = document.getElementById('assetaudit-submit');
+    if (location === null || tbody === null) {
+        return; // no location available: nothing to drive
+    }
+
+    const strings   = JSON.parse(card.dataset.strings);
+    const tokenMeta = document.querySelector('meta[property="glpi:csrf_token"]');
+    let queue       = Promise.resolve();
+    let searchTimer = null;
+
+    const post = (params) => {
+        const body = new URLSearchParams();
+        body.append('id', card.dataset.audit);
+        Object.entries(params).forEach(([key, value]) => body.append(key, String(value)));
+        return fetch(card.dataset.cartUrl, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-Glpi-Csrf-Token': tokenMeta !== null ? tokenMeta.getAttribute('content') : '',
+            },
+            body,
+        }).then((response) => {
+            if (!response.ok) {
+                throw new Error(String(response.status));
+            }
+            return response.json();
+        });
+    };
+
+    // Requests run one after the other, in the order the user made them.
+    const enqueue = (params) => {
+        const run = queue.then(() => post(params));
+        queue = run.catch(() => null);
+        return run;
+    };
+
+    const showMessage = (text, kind) => {
+        message.textContent = text || '';
+        const classes = {
+            error: 'text-danger fw-bold',
+            warning: 'text-warning fw-bold',
+            success: 'text-success',
+            info: 'text-muted',
+        };
+        message.className = 'small ' + (classes[kind] || classes.info);
+        scan.classList.toggle('is-invalid', kind === 'error');
+    };
+
+    const badge = (text, color) => {
+        const span = document.createElement('span');
+        span.className = 'badge me-1 bg-' + color + '-lt';
+        span.textContent = text;
+        return span;
+    };
+
+    const cell = (row, text) => {
+        const td = document.createElement('td');
+        td.textContent = text;
+        row.appendChild(td);
+        return td;
+    };
+
+    const render = (cart) => {
+        if (!cart) {
+            return;
+        }
+        if (String(cart.locations_id) !== location.value) {
+            location.value = String(cart.locations_id);
+        }
+        const ready = Number(cart.locations_id) > 0;
+        scan.disabled = !ready;
+        search.disabled = !ready;
+
+        tbody.replaceChildren();
+        if (cart.rows.length === 0) {
+            const tr = document.createElement('tr');
+            const td = cell(tr, strings.empty);
+            td.colSpan = 8;
+            td.className = 'text-muted';
+            tbody.appendChild(tr);
+        }
+        cart.rows.forEach((item) => {
+            const tr = document.createElement('tr');
+            cell(tr, item.type);
+            cell(tr, item.name);
+            cell(tr, item.missing ? '' : String(item.items_id));
+            cell(tr, item.serial);
+            cell(tr, item.otherserial);
+            cell(tr, item.location || '');
+            const flags = cell(tr, '');
+            if (item.method === 'manual') {
+                flags.appendChild(badge(strings.manual, 'secondary'));
+            }
+            if (item.flags.counted) {
+                flags.appendChild(badge(item.flags.counted, 'yellow'));
+            }
+            if (item.flags.unexpected) {
+                flags.appendChild(badge(item.flags.unexpected, 'purple'));
+            }
+            if (item.flags.in_transit) {
+                flags.appendChild(badge(item.flags.in_transit, 'orange'));
+            }
+            if (item.message) {
+                const error = document.createElement('div');
+                error.className = 'small text-danger';
+                error.textContent = item.message;
+                flags.appendChild(error);
+            }
+            const actions = cell(tr, '');
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'btn btn-sm btn-ghost-danger';
+            remove.title = strings.remove;
+            remove.setAttribute('aria-label', strings.remove);
+            remove.dataset.cartitem = String(item.cartitems_id);
+            const icon = document.createElement('i');
+            icon.className = 'ti ti-x';
+            remove.appendChild(icon);
+            actions.appendChild(remove);
+            tbody.appendChild(tr);
+        });
+
+        counter.textContent = strings.count.replace('%s', String(cart.rows.length));
+        submit.disabled = !ready || cart.rows.length === 0;
+    };
+
+    const showChoices = (title, matches, method, code) => {
+        choicesBox.replaceChildren();
+        const heading = document.createElement('div');
+        heading.className = 'small fw-bold mb-1';
+        heading.textContent = title;
+        choicesBox.appendChild(heading);
+        if (matches.length === 0) {
+            const none = document.createElement('div');
+            none.className = 'small text-muted';
+            none.textContent = strings.none;
+            choicesBox.appendChild(none);
+        }
+        const list = document.createElement('div');
+        list.className = 'list-group';
+        matches.forEach((match) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'list-group-item list-group-item-action';
+            button.dataset.itemtype = match.itemtype;
+            button.dataset.itemsId = String(match.items_id);
+            button.dataset.method = method;
+            button.dataset.code = code;
+            const parts = [match.type, match.name, '#' + match.items_id, match.serial, match.otherserial, match.location, match.entity]
+                .filter((part) => part !== '' && part !== null && part !== undefined);
+            button.textContent = parts.join(' · ');
+            Object.values(match.flags || {}).forEach((flag) => {
+                button.appendChild(document.createTextNode(' '));
+                button.appendChild(badge(flag, 'yellow'));
+            });
+            list.appendChild(button);
+        });
+        choicesBox.appendChild(list);
+        choicesBox.hidden = false;
+    };
+
+    const hideChoices = () => {
+        choicesBox.hidden = true;
+        choicesBox.replaceChildren();
+    };
+
+    const handle = (data) => {
+        render(data.cart);
+        switch (data.status) {
+            case 'added':
+                hideChoices();
+                showMessage(data.message, 'success');
+                break;
+            case 'notice':
+                hideChoices();
+                showMessage(data.message, 'info');
+                break;
+            case 'unknown':
+                hideChoices();
+                showMessage(data.message, 'warning');
+                break;
+            case 'choose':
+                showMessage('', 'info');
+                showChoices(strings.choose.replace('%s', data.code), data.matches, 'scan', data.code);
+                break;
+            case 'error':
+                showMessage(data.message, 'error');
+                break;
+            default:
+                break;
+        }
+    };
+
+    const failed = () => showMessage(strings.error, 'error');
+
+    location.addEventListener('change', () => {
+        enqueue({action: 'location', locations_id: location.value}).then(handle, failed);
+    });
+
+    scan.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter') {
+            return;
+        }
+        event.preventDefault();
+        const code = scan.value.trim();
+        scan.value = '';
+        if (code === '') {
+            return;
+        }
+        enqueue({action: 'scan', code}).then(handle, failed);
+    });
+
+    const runSearch = () => {
+        const term = search.value.trim();
+        if (term === '') {
+            hideChoices();
+            return;
+        }
+        enqueue({action: 'search', term}).then((data) => {
+            if (data.status === 'error') {
+                showMessage(data.message, 'error');
+                return;
+            }
+            showChoices(search.value.trim() === term ? term : '', data.matches || [], 'manual', '');
+        }, failed);
+    };
+    search.addEventListener('input', () => {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(runSearch, 400);
+    });
+    search.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            clearTimeout(searchTimer);
+            runSearch();
+        }
+    });
+
+    choicesBox.addEventListener('click', (event) => {
+        const button = event.target.closest('button[data-itemtype]');
+        if (button === null) {
+            return;
+        }
+        enqueue({
+            action: 'pick',
+            itemtype: button.dataset.itemtype,
+            items_id: button.dataset.itemsId,
+            method: button.dataset.method,
+            code: button.dataset.code,
+        }).then((data) => {
+            handle(data);
+            if (button.dataset.method === 'manual') {
+                search.value = '';
+            }
+            scan.focus();
+        }, failed);
+    });
+
+    tbody.addEventListener('click', (event) => {
+        const button = event.target.closest('button[data-cartitem]');
+        if (button === null) {
+            return;
+        }
+        enqueue({action: 'remove', cartitems_id: button.dataset.cartitem}).then(handle, failed);
+    });
+
+    enqueue({action: 'state'}).then((data) => {
+        handle(data);
+        if (!scan.disabled) {
+            scan.focus();
+        }
+    }, failed);
+});

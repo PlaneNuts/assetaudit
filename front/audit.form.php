@@ -11,6 +11,7 @@
  *   POST start=1            start an audit, then show it
  *   GET  ?id=N[&view=remaining|transit&start=K]   audit page
  *   POST refresh=1, id=N    refresh the expected list (Start or Manage, audit open)
+ *   POST submit=1, id=N     submit the user's cart (Count, audit open)
  *
  * GLPI 11: served through the Symfony router; the firewall requires an authenticated session
  * and CheckCsrfListener checks the CSRF token of every POST.
@@ -23,6 +24,7 @@ use GlpiPlugin\Assetaudit\Audit;
 use GlpiPlugin\Assetaudit\AuditException;
 use GlpiPlugin\Assetaudit\AuditManager;
 use GlpiPlugin\Assetaudit\AuditView;
+use GlpiPlugin\Assetaudit\CountManager;
 use GlpiPlugin\Assetaudit\Menu;
 use GlpiPlugin\Assetaudit\TransitInfo;
 
@@ -81,6 +83,41 @@ if (isset($_POST['refresh'])) {
     return;
 }
 
+// ---- Submit the cart ------------------------------------------------------------------
+if (isset($_POST['submit'])) {
+    $audit = $load_audit((int) ($_POST['id'] ?? 0));
+    if (!Audit::canCount()) {
+        throw new AccessDeniedHttpException();
+    }
+    try {
+        $summary = CountManager::submit($audit);
+        $done    = $summary['counted'] + $summary['recounted'] + $summary['unchanged'];
+        Session::addMessageAfterRedirect(htmlescape(sprintf(
+            __('Cart submitted: %1$d item(s) counted, %2$d recounted, %3$d already counted here, %4$d relocated.', 'assetaudit'),
+            $summary['counted'],
+            $summary['recounted'],
+            $summary['unchanged'],
+            $summary['relocated']
+        )), false, $done > 0 ? INFO : WARNING);
+        if ($summary['warnings'] > 0) {
+            Session::addMessageAfterRedirect(htmlescape(sprintf(
+                __('%d item(s) were counted with a warning: see the Counted list.', 'assetaudit'),
+                $summary['warnings']
+            )), false, WARNING);
+        }
+        if ($summary['failed'] > 0) {
+            Session::addMessageAfterRedirect(htmlescape(sprintf(
+                __('%d item(s) could not be counted and stay in your cart with the reason.', 'assetaudit'),
+                $summary['failed']
+            )), false, ERROR);
+        }
+    } catch (AuditException $e) {
+        Session::addMessageAfterRedirect(htmlescape($e->getMessage()), false, ERROR);
+    }
+    Html::redirect(Audit::getFormURLWithID((int) $audit->getID()));
+    return;
+}
+
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
     throw new \Glpi\Exception\Http\BadRequestHttpException();
 }
@@ -120,7 +157,8 @@ $url        = static fn(array $params): string => $base_url . '&' . http_build_q
 $start = $page['start'];
 $limit = $page['limit'];
 $total = $page['total'];
-$is_open = $audit->fields['status'] === Audit::STATUS_OPEN;
+$is_open   = $audit->fields['status'] === Audit::STATUS_OPEN;
+$can_count = $is_open && Audit::canCount();
 
 Html::header((string) $audit->fields['name'], '', 'tools', Menu::class);
 TemplateRenderer::getInstance()->display('@assetaudit/audit.html.twig', [
@@ -143,5 +181,9 @@ TemplateRenderer::getInstance()->display('@assetaudit/audit.html.twig', [
     'form_url'     => Audit::getFormURL(),
     'list_url'     => Audit::getSearchURL(),
     'can_refresh'  => $is_open && (Audit::canStart() || Audit::canManage()),
+    'can_count'    => $can_count,
+    'locations'    => $can_count ? CountManager::getLocationChoices($audit) : [],
+    'cart_url'     => $CFG_GLPI['root_doc'] . '/plugins/assetaudit/ajax/cart.php',
+    'warning_labels' => CountManager::getWarningLabels(),
 ]);
 Html::footer();

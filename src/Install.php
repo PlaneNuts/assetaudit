@@ -110,6 +110,7 @@ final class Install
             `entities_id` int unsigned NOT NULL DEFAULT '0',
             `include_subentities` tinyint NOT NULL DEFAULT '1',
             `status` varchar(32) NOT NULL DEFAULT 'open',
+            `revision` int unsigned NOT NULL DEFAULT '0',
             `claim_status` varchar(32) DEFAULT NULL,
             `date_claim` timestamp NULL DEFAULT NULL,
             `users_id` int unsigned NOT NULL DEFAULT '0',
@@ -224,6 +225,7 @@ final class Install
             `items_id` int unsigned NOT NULL DEFAULT '0',
             `code` varchar(255) DEFAULT NULL,
             `method` varchar(32) NOT NULL DEFAULT 'scan',
+            `message` text,
             `date_creation` timestamp NULL DEFAULT NULL,
             PRIMARY KEY (`id`),
             UNIQUE KEY `unicity` (`plugin_assetaudit_carts_id`, `itemtype`, `items_id`),
@@ -279,11 +281,14 @@ final class Install
 
     /**
      * Schema changes between plugin versions, as idempotent Migration calls
-     * (Migration::addField/addKey skip existing fields and keys). Nothing yet: 0.1.0 is the
-     * first schema.
+     * (Migration::addField/addKey skip existing fields and keys).
      */
     private static function upgradeTables(Migration $migration): void
     {
+        // 0.3.0: audit row guard that always changes (an UPDATE to an unchanged value reports
+        // 0 affected rows), and the last submit error of a cart item.
+        $migration->addField(self::TABLE_AUDITS, 'revision', 'int unsigned NOT NULL DEFAULT 0', ['after' => 'status']);
+        $migration->addField(self::TABLE_CARTITEMS, 'message', 'text', ['after' => 'method']);
     }
 
     private static function createDefaultConfig(): void
