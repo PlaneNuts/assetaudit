@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.0 (unreleased): type filter
+## 1.1.0 (2026-12-22): type filter
 
 - **Audit only some types of an item type**, e.g. Peripherals of type "VR Headsets". The start
   form lists the types of each ticked item type, with "(no type)" for items whose type is empty;
