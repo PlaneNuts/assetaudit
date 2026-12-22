@@ -1,6 +1,22 @@
 # Changelog
 
-## 0.3.0 (unreleased): P2 counting
+## 0.4.0 (unreleased): P3 undo
+
+- **Un-count** a line from the *Counted* tab: your own lines with Count, any line with Manage.
+  The item's date of last physical inventory and location are put back as they were before the
+  count, and the location lock is removed if the audit created it. A value that changed since
+  the count is left as is, with a warning. Unexpected lines disappear; expected ones return to
+  *Remaining*.
+- **Cancel audit** (the starter with Start, or Manage, covering all the audit's entities): every
+  counted item is restored the same way, carts are emptied, and the audit is marked cancelled.
+  Its lines stay as the record of what was counted (*Restored* badge, warnings for what could not
+  be put back). One line that fails never blocks the cancel.
+- A cancel interrupted by a server error is detected: counting is blocked and the page asks to
+  cancel again, which resumes where it stopped.
+- **Automatic action `AuditClaimRelease`** (hourly): an audit stuck in *Processing* for more than
+  an hour goes back to its previous status.
+
+## 0.3.0 (unreleased): P2 counting (tested)
 
 - **Count screen** on open audits (Count right): choose where you are counting, then scan
   (serial, inventory number, immobilization number, Fields plugin field) or find items by name or

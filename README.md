@@ -7,8 +7,8 @@ physical inventory** set to today and its **location** corrected. While counting
 remains (downloadable); on completion, the variances.
 
 - GLPI 11.0.x (tested target: 11.0.14), PHP 8.2+
-- Status: **0.3.0, in development**. Audits can be started and counted; undo, completion,
-  results and downloads follow in the next versions.
+- Status: **0.4.0, in development**. Audits can be started, counted, un-counted and cancelled;
+  completion, results and downloads follow in the next versions.
 
 ## Install
 
@@ -68,6 +68,20 @@ you submit it. For each counted item:
 Items not on the expected list are counted as *unexpected*; codes that match nothing are kept as
 *unknown codes*. An item counted twice keeps the newest location. Items in transit keep their
 location.
+
+## Undo
+
+- **Un-count** (Counted tab): your own lines with Count, any line with Manage.
+- **Cancel audit**: the starter (with Start) or Manage, if they cover all the audit's entities.
+
+Both put back the inventory date and location the count replaced, and remove the location lock
+if the audit created it, but **only where the value is still the one the audit wrote**: anything
+changed since is left alone and reported. Financial information records created by the audit are
+kept (with an empty date). Effects of asset business rules that ran on the location change are not
+undone.
+
+The automatic action **AuditClaimRelease** (hourly, Setup > Automatic actions) releases audits
+left in *Processing* by a server error.
 
 ## Configuration (Setup > Plugins > Asset audit, or the button on the audit list)
 

@@ -12,6 +12,8 @@
  *   GET  ?id=N[&view=remaining|transit&start=K]   audit page
  *   POST refresh=1, id=N    refresh the expected list (Start or Manage, audit open)
  *   POST submit=1, id=N     submit the user's cart (Count, audit open)
+ *   POST uncount=1, id=N, lines_id=L   un-count a line (own with Count, any with Manage)
+ *   POST cancel=1, id=N     cancel the audit and restore what it wrote (starter or Manage)
  *
  * GLPI 11: served through the Symfony router; the firewall requires an authenticated session
  * and CheckCsrfListener checks the CSRF token of every POST.
@@ -118,6 +120,52 @@ if (isset($_POST['submit'])) {
     return;
 }
 
+// ---- Un-count a line ------------------------------------------------------------------
+if (isset($_POST['uncount'])) {
+    $audit = $load_audit((int) ($_POST['id'] ?? 0));
+    if (!Audit::canCount() && !Audit::canManage()) {
+        throw new AccessDeniedHttpException();
+    }
+    try {
+        $warnings = CountManager::uncount($audit, (int) ($_POST['lines_id'] ?? 0));
+        Session::addMessageAfterRedirect(__s('The line was un-counted.', 'assetaudit'));
+        $labels = CountManager::getWarningLabels();
+        foreach ($warnings as $warning) {
+            Session::addMessageAfterRedirect(htmlescape($labels[$warning] ?? $warning), false, WARNING);
+        }
+    } catch (AuditException $e) {
+        Session::addMessageAfterRedirect(htmlescape($e->getMessage()), false, ERROR);
+    }
+    Html::redirect(Audit::getFormURLWithID((int) $audit->getID()) . '&view=' . AuditView::VIEW_COUNTED);
+    return;
+}
+
+// ---- Cancel the audit -----------------------------------------------------------------
+if (isset($_POST['cancel'])) {
+    $audit = $load_audit((int) ($_POST['id'] ?? 0));
+    if (!AuditManager::canClose($audit)) {
+        throw new AccessDeniedHttpException();
+    }
+    try {
+        $result = AuditManager::cancel($audit);
+        Session::addMessageAfterRedirect(htmlescape(sprintf(
+            __('The audit was cancelled: %1$d line(s) restored, %2$d left as they were because they changed since the count.', 'assetaudit'),
+            $result['restored'],
+            $result['skipped']
+        )));
+        if ($result['failed'] > 0) {
+            Session::addMessageAfterRedirect(htmlescape(sprintf(
+                __('%d line(s) could not be restored. The errors were logged.', 'assetaudit'),
+                $result['failed']
+            )), false, ERROR);
+        }
+    } catch (AuditException $e) {
+        Session::addMessageAfterRedirect(htmlescape($e->getMessage()), false, ERROR);
+    }
+    Html::redirect(Audit::getFormURLWithID((int) $audit->getID()));
+    return;
+}
+
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
     throw new \Glpi\Exception\Http\BadRequestHttpException();
 }
@@ -158,7 +206,7 @@ $start = $page['start'];
 $limit = $page['limit'];
 $total = $page['total'];
 $is_open   = $audit->fields['status'] === Audit::STATUS_OPEN;
-$can_count = $is_open && Audit::canCount();
+$can_count = $is_open && Audit::canCount() && !AuditManager::hasInterruptedCancel((int) $audit->getID());
 
 Html::header((string) $audit->fields['name'], '', 'tools', Menu::class);
 TemplateRenderer::getInstance()->display('@assetaudit/audit.html.twig', [
@@ -182,6 +230,8 @@ TemplateRenderer::getInstance()->display('@assetaudit/audit.html.twig', [
     'list_url'     => Audit::getSearchURL(),
     'can_refresh'  => $is_open && (Audit::canStart() || Audit::canManage()),
     'can_count'    => $can_count,
+    'can_cancel'   => $is_open && AuditManager::canClose($audit),
+    'interrupted'  => $is_open && AuditManager::hasInterruptedCancel((int) $audit->getID()),
     'locations'    => $can_count ? CountManager::getLocationChoices($audit) : [],
     'cart_url'     => $CFG_GLPI['root_doc'] . '/plugins/assetaudit/ajax/cart.php',
     'warning_labels' => CountManager::getWarningLabels(),

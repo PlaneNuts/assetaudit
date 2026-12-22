@@ -287,6 +287,10 @@ final class AuditView
                 'drift'             => $drift,
                 'transit'           => $with_transit ? ($transit[$itemtype][$id] ?? (string) ($line['in_transit'] ?? '')) : '',
                 // Count data (Counted view).
+                'lines_id'          => (int) $line['id'],
+                'can_uncount'       => $this->audit->fields['status'] === Audit::STATUS_OPEN
+                    && CountManager::canUncountLine($line),
+                'restored'          => $line['date_restored'] !== null,
                 'is_expected'       => (int) $line['is_expected'] === 1,
                 'counted_location'  => self::getLocationName((int) $line['locations_id_counted']),
                 'counter'           => (int) $line['users_id_counter'] > 0 ? getUserName((int) $line['users_id_counter']) : '',
@@ -383,6 +387,8 @@ final class AuditView
             'date_creation'       => (string) ($fields['date_creation'] ?? ''),
             'date_snapshot'       => (string) ($fields['date_snapshot'] ?? ''),
             'partial'             => $this->isPartial(),
+            'date_cancelled'      => (string) ($fields['date_cancelled'] ?? ''),
+            'canceller'           => (int) $fields['users_id_cancelled'] > 0 ? getUserName((int) $fields['users_id_cancelled']) : '',
         ];
     }
 }

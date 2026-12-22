@@ -20,8 +20,8 @@ use Throwable;
 use Toolbox;
 
 /**
- * Audit lifecycle (SPEC.md §7): start with the snapshot of expected items, refresh.
- * Complete, cancel and reopen come with P3/P4.
+ * Audit lifecycle (SPEC.md §7): start with the snapshot of expected items, refresh, cancel
+ * (with restore). Complete and reopen come with P4.
  *
  * Every public method re-checks rights and scope itself: callers (front/ajax scripts) are not
  * trusted to have done it.
@@ -510,6 +510,228 @@ final class AuditManager
         }
 
         return ['added' => array_sum($added), 'reclassified' => $reclassified];
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Claim (SPEC §7, PLUGIN-LESSONS "atomic claim")                      */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * Take the audit for a multi-step status change: `open` (or another allowed status) becomes
+     * `busy`, remembering the previous status. Only one request can win; submits, un-counts and
+     * refreshes then fail their open-audit guard.
+     *
+     * @param string[] $from
+     */
+    public static function claim(int $audits_id, array $from): bool
+    {
+        /** @var \DBmysql $DB */
+        global $DB;
+
+        foreach ($from as $status) {
+            $DB->update(
+                Install::TABLE_AUDITS,
+                [
+                    'status'       => Audit::STATUS_BUSY,
+                    'claim_status' => $status,
+                    'date_claim'   => $_SESSION['glpi_currenttime'],
+                    'revision'     => new QueryExpression(\DBmysql::quoteName('revision') . ' + 1'),
+                ],
+                ['id' => $audits_id, 'status' => $status]
+            );
+            if ($DB->affectedRows() === 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Give a claimed audit back its previous status (after an error, or from the cron task).
+     */
+    public static function releaseClaim(int $audits_id): bool
+    {
+        /** @var \DBmysql $DB */
+        global $DB;
+
+        $row = $DB->request([
+            'SELECT' => ['claim_status'],
+            'FROM'   => Install::TABLE_AUDITS,
+            'WHERE'  => ['id' => $audits_id, 'status' => Audit::STATUS_BUSY],
+        ])->current();
+        $previous = (string) ($row['claim_status'] ?? '');
+        if (!$row || !in_array($previous, [Audit::STATUS_OPEN, Audit::STATUS_COMPLETED], true)) {
+            return false;
+        }
+        $DB->update(
+            Install::TABLE_AUDITS,
+            [
+                'status'       => $previous,
+                'claim_status' => null,
+                'date_claim'   => null,
+                'revision'     => new QueryExpression(\DBmysql::quoteName('revision') . ' + 1'),
+            ],
+            ['id' => $audits_id, 'status' => Audit::STATUS_BUSY]
+        );
+        return $DB->affectedRows() === 1;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Cancel                                                              */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * May the current user complete or cancel this audit? The starter (still holding Start) or
+     * Manage (SPEC §3 "Close"), and they must cover every entity of the audit: closing acts on
+     * the whole audit, not only on the part they see.
+     */
+    public static function canClose(Audit $audit): bool
+    {
+        if (!$audit->canViewItem()) {
+            return false;
+        }
+        $is_starter = (int) $audit->fields['users_id'] === (int) Session::getLoginUserID();
+        if (!(Audit::canManage() || ($is_starter && Audit::canStart()))) {
+            return false;
+        }
+        return array_diff(self::getAuditEntities((int) $audit->getID()), AuditScope::getEntities()) === [];
+    }
+
+    /**
+     * A cancel restored some lines but did not finish (the request died; the claim was released
+     * by the cron task). The audit must be cancelled again before anything else happens to it.
+     */
+    public static function hasInterruptedCancel(int $audits_id): bool
+    {
+        return countElementsInTable(Install::TABLE_LINES, [
+            'plugin_assetaudit_audits_id' => $audits_id,
+            'NOT'                         => ['date_restored' => null],
+        ]) > 0;
+    }
+
+    /**
+     * Cancel an open audit (SPEC §7 "Cancel"): restore every counted line (§7.1), drop carts and
+     * the overlap guard, then mark it cancelled. Lines are kept as the record of what was counted,
+     * with date_restored set. A line that can't be restored never blocks the cancel: it is logged
+     * (event restore_skipped) and reported.
+     *
+     * @return array{restored: int, skipped: int, failed: int}
+     * @throws AuditException
+     */
+    public static function cancel(Audit $audit): array
+    {
+        /** @var \DBmysql $DB */
+        global $DB;
+
+        if (!self::canClose($audit)) {
+            throw new AuditException(__('You are not allowed to cancel this audit.', 'assetaudit'));
+        }
+        $audits_id = (int) $audit->getID();
+
+        // A cancel must run to its end once the claim is taken.
+        ignore_user_abort(true);
+        @set_time_limit(0);
+
+        if (!self::claim($audits_id, [Audit::STATUS_OPEN])) {
+            throw new AuditException(__('This audit is not open.', 'assetaudit'));
+        }
+
+        $result = ['restored' => 0, 'skipped' => 0, 'failed' => 0];
+        $done   = false;
+        $in_tx  = false; // DBmysql::rollBack() throws outside a transaction
+        try {
+            // Counted lines not restored yet (an interrupted cancel resumes where it stopped).
+            $last_id = 0;
+            do {
+                $lines = iterator_to_array($DB->request([
+                    'FROM'  => Install::TABLE_LINES,
+                    'WHERE' => [
+                        'plugin_assetaudit_audits_id' => $audits_id,
+                        'is_counted'                  => 1,
+                        'date_restored'               => null,
+                        'id'                          => ['>', $last_id],
+                    ],
+                    'ORDER' => 'id',
+                    'LIMIT' => 200,
+                ]), false);
+
+                foreach ($lines as $line) {
+                    $last_id = (int) $line['id'];
+                    $DB->beginTransaction();
+                    try {
+                        $warnings = CountManager::restoreLine($line);
+                        $previous = json_decode((string) ($line['warnings'] ?? '[]'), true);
+                        $DB->update(
+                            Install::TABLE_LINES,
+                            [
+                                'date_restored' => $_SESSION['glpi_currenttime'],
+                                'date_mod'      => $_SESSION['glpi_currenttime'],
+                                // Shown on the Counted list of the cancelled audit.
+                                'warnings'      => json_encode(array_values(array_unique(array_merge(
+                                    is_array($previous) ? $previous : [],
+                                    $warnings
+                                )))),
+                            ],
+                            ['id' => $last_id]
+                        );
+                        if ($warnings !== []) {
+                            EventLog::add($audits_id, EventLog::RESTORE_SKIPPED, ['warnings' => $warnings], (string) $line['itemtype'], (int) $line['items_id']);
+                            $result['skipped']++;
+                        } else {
+                            $result['restored']++;
+                        }
+                        $DB->commit();
+                    } catch (Throwable $e) {
+                        $DB->rollBack();
+                        $result['failed']++;
+                        Toolbox::logInFile('assetaudit', sprintf("[cancel audit %d line %d] %s\n", $audits_id, $last_id, $e->getMessage()));
+                        // Mark it anyway, outside the failed transaction, so the cancel can finish.
+                        $DB->update(Install::TABLE_LINES, ['date_restored' => $_SESSION['glpi_currenttime']], ['id' => $last_id]);
+                        EventLog::add($audits_id, EventLog::RESTORE_SKIPPED, ['error' => $e->getMessage()], (string) $line['itemtype'], (int) $line['items_id']);
+                    }
+                }
+            } while (count($lines) === 200);
+
+            $DB->beginTransaction();
+            $in_tx = true;
+            $carts = new QuerySubQuery([
+                'SELECT' => 'id',
+                'FROM'   => Install::TABLE_CARTS,
+                'WHERE'  => ['plugin_assetaudit_audits_id' => $audits_id],
+            ]);
+            $DB->delete(Install::TABLE_CARTITEMS, ['plugin_assetaudit_carts_id' => $carts]);
+            $DB->delete(Install::TABLE_CARTS, ['plugin_assetaudit_audits_id' => $audits_id]);
+            $DB->delete(Install::TABLE_ACTIVESCOPES, ['plugin_assetaudit_audits_id' => $audits_id]);
+            $DB->update(
+                Install::TABLE_AUDITS,
+                [
+                    'status'             => Audit::STATUS_CANCELLED,
+                    'claim_status'       => null,
+                    'date_claim'         => null,
+                    'date_cancelled'     => $_SESSION['glpi_currenttime'],
+                    'users_id_cancelled' => (int) Session::getLoginUserID(),
+                    'date_mod'           => $_SESSION['glpi_currenttime'],
+                    'revision'           => new QueryExpression(\DBmysql::quoteName('revision') . ' + 1'),
+                ],
+                ['id' => $audits_id, 'status' => Audit::STATUS_BUSY]
+            );
+            EventLog::add($audits_id, EventLog::CANCEL, $result);
+            $DB->commit();
+            $in_tx = false;
+            $done  = true;
+        } catch (Throwable $e) {
+            if ($in_tx) {
+                $DB->rollBack();
+            }
+            Toolbox::logInFile('assetaudit', sprintf("[cancel audit %d] %s\n", $audits_id, $e->getMessage()));
+            throw new AuditException(__('The audit could not be cancelled. The error was logged; restored lines stay restored, cancel again to finish.', 'assetaudit'));
+        } finally {
+            if (!$done) {
+                self::releaseClaim($audits_id);
+            }
+        }
+
+        return $result;
     }
 
     /* ------------------------------------------------------------------ */

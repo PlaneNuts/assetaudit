@@ -23,6 +23,16 @@
                 {% endif %}
             </h3>
             <div class="card-actions">
+                {% if can_cancel %}
+                    <form method="post" action="{{ form_url }}" class="d-inline">
+                        <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="id" value="{{ audit.id }}">
+                        <button type="submit" name="cancel" value="1" class="btn btn-sm btn-outline-danger"
+                                data-assetaudit-confirm="{{ __('Cancel this audit? The inventory date and location of every counted item are put back as they were before the count (unless they changed since), and nobody can count in it any more.', 'assetaudit') }}">
+                            <i class="ti ti-x"></i><span>{{ __('Cancel audit', 'assetaudit') }}</span>
+                        </button>
+                    </form>
+                {% endif %}
                 {% if can_refresh %}
                     <form method="post" action="{{ form_url }}" class="d-inline">
                         <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
@@ -39,6 +49,18 @@
             </div>
         </div>
         <div class="card-body">
+            {% if interrupted %}
+                <div class="alert alert-danger">
+                    <i class="ti ti-alert-triangle me-1"></i>
+                    {{ __('A cancellation of this audit was interrupted: some counted items were already restored. Cancel it again to finish; counting is blocked until then.', 'assetaudit') }}
+                </div>
+            {% endif %}
+            {% if audit.status == 'cancelled' %}
+                <div class="alert alert-secondary">
+                    <i class="ti ti-info-circle me-1"></i>
+                    {{ __('Cancelled by %1$s on %2$s. The inventory date and location of counted items were put back where they had not changed since.', 'assetaudit')|format(audit.canceller, audit.date_cancelled|formatted_datetime) }}
+                </div>
+            {% endif %}
             <dl class="row mb-0">
                 <dt class="col-sm-3">{{ __('Entity') }}</dt>
                 <dd class="col-sm-9">
@@ -231,6 +253,7 @@
                             <th>{{ __('Counted by', 'assetaudit') }}</th>
                             <th>{{ __('Date') }}</th>
                             <th></th>
+                            <th></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -272,6 +295,23 @@
                                     {% endfor %}
                                     {% if row.drift is not empty %}
                                         <span class="badge bg-orange-lt">{{ drift_labels[row.drift] }}</span>
+                                    {% endif %}
+                                    {% if row.restored %}
+                                        <span class="badge bg-secondary-lt">{{ __('Restored', 'assetaudit') }}</span>
+                                    {% endif %}
+                                </td>
+                                <td class="text-end">
+                                    {% if row.can_uncount %}
+                                        <form method="post" action="{{ form_url }}" class="d-inline">
+                                            <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
+                                            <input type="hidden" name="id" value="{{ audit.id }}">
+                                            <input type="hidden" name="lines_id" value="{{ row.lines_id }}">
+                                            <button type="submit" name="uncount" value="1" class="btn btn-sm btn-ghost-danger"
+                                                    title="{{ __('Un-count', 'assetaudit') }}"
+                                                    data-assetaudit-confirm="{{ __('Un-count this item? Its inventory date and location are put back as they were before the count (unless they changed since).', 'assetaudit') }}">
+                                                <i class="ti ti-arrow-back-up"></i><span>{{ __('Un-count', 'assetaudit') }}</span>
+                                            </button>
+                                        </form>
                                     {% endif %}
                                 </td>
                             </tr>

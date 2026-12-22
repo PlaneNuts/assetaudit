@@ -63,6 +63,9 @@ final class Install
             self::grantAllToAdministrators();
         }
 
+        // 0.4.0: automatic action releasing stuck status changes (idempotent).
+        ClaimTask::register();
+
         return true;
     }
 
@@ -190,6 +193,7 @@ final class Install
             `written_locations_id` int unsigned DEFAULT NULL,
             `lock_created` tinyint NOT NULL DEFAULT '0',
             `warnings` text,
+            `date_restored` timestamp NULL DEFAULT NULL,
             `date_mod` timestamp NULL DEFAULT NULL,
             PRIMARY KEY (`id`),
             UNIQUE KEY `unicity` (`plugin_assetaudit_audits_id`, `itemtype`, `items_id`),
@@ -289,6 +293,9 @@ final class Install
         // 0 affected rows), and the last submit error of a cart item.
         $migration->addField(self::TABLE_AUDITS, 'revision', 'int unsigned NOT NULL DEFAULT 0', ['after' => 'status']);
         $migration->addField(self::TABLE_CARTITEMS, 'message', 'text', ['after' => 'method']);
+
+        // 0.4.0: when a cancel restored a counted line's values (lines are kept as the record).
+        $migration->addField(self::TABLE_LINES, 'date_restored', 'timestamp', ['after' => 'warnings']);
     }
 
     private static function createDefaultConfig(): void

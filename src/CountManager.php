@@ -35,6 +35,11 @@ final class CountManager
     public const WARNING_LOCATION_VETOED      = 'location_vetoed';
     public const WARNING_LOCATION_NOT_VISIBLE = 'location_not_visible';
 
+    /** Restore warnings (SPEC §7.1): a value was left as is because it changed since the count. */
+    public const RESTORE_SKIPPED_DATE     = 'restore_skipped_date';
+    public const RESTORE_SKIPPED_LOCATION = 'restore_skipped_location';
+    public const RESTORE_SKIPPED_ITEM     = 'restore_skipped_item';
+
     /* ------------------------------------------------------------------ */
     /* Access                                                              */
     /* ------------------------------------------------------------------ */
@@ -49,6 +54,9 @@ final class CountManager
         }
         if ($audit->fields['status'] !== Audit::STATUS_OPEN) {
             throw new AuditException(__('This audit is not open.', 'assetaudit'));
+        }
+        if (AuditManager::hasInterruptedCancel((int) $audit->getID())) {
+            throw new AuditException(__('A cancellation of this audit was interrupted. Cancel it again to finish.', 'assetaudit'));
         }
     }
 
@@ -705,6 +713,197 @@ final class CountManager
         ];
     }
 
+    /* ------------------------------------------------------------------ */
+    /* Undo                                                                */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * May the current user un-count this line? Own lines with Count, any line with Manage; the
+     * line must be visible to them (SPEC §6, §3 Partial access).
+     *
+     * @param array<string, mixed> $line
+     */
+    public static function canUncountLine(array $line): bool
+    {
+        if ((int) $line['is_counted'] !== 1 || $line['date_restored'] !== null) {
+            return false;
+        }
+        if (!AuditScope::covers((int) $line['snap_entities_id'])) {
+            return false;
+        }
+        return Audit::canManage()
+            || (Audit::canCount() && (int) $line['users_id_counter'] === (int) Session::getLoginUserID());
+    }
+
+    /**
+     * Un-count one line (SPEC §7 "Un-count"): restore what the count wrote (§7.1), then reset
+     * the line; an unexpected line is removed.
+     *
+     * @return string[] restore warnings
+     * @throws AuditException
+     */
+    public static function uncount(Audit $audit, int $lines_id): array
+    {
+        /** @var \DBmysql $DB */
+        global $DB;
+
+        if (!$audit->canViewItem() || !(Audit::canCount() || Audit::canManage())) {
+            throw new AuditException(__('You are not allowed to un-count lines of this audit.', 'assetaudit'));
+        }
+        if ($audit->fields['status'] !== Audit::STATUS_OPEN) {
+            throw new AuditException(__('This audit is not open.', 'assetaudit'));
+        }
+        $audits_id = (int) $audit->getID();
+
+        $DB->beginTransaction();
+        try {
+            if (!AuditManager::guardOpen($audits_id)) {
+                throw new AuditException(__('This audit is not open.', 'assetaudit'));
+            }
+            // Read under the audit row lock: another counter can't change it meanwhile.
+            $line = $DB->request([
+                'FROM'  => Install::TABLE_LINES,
+                'WHERE' => ['id' => $lines_id, 'plugin_assetaudit_audits_id' => $audits_id],
+                'LIMIT' => 1,
+            ])->current();
+            // Not found, not visible or not allowed all look the same.
+            if (!$line || !self::canUncountLine($line)) {
+                throw new AuditException(__('This line can not be un-counted.', 'assetaudit'));
+            }
+
+            $warnings = self::restoreLine($line);
+
+            if ((int) $line['is_expected'] === 0) {
+                $DB->delete(Install::TABLE_LINES, ['id' => $lines_id]);
+            } else {
+                $DB->update(Install::TABLE_LINES, self::getResetFields(), ['id' => $lines_id]);
+            }
+
+            EventLog::add($audits_id, EventLog::UNCOUNT, [
+                'counter'  => (int) $line['users_id_counter'],
+                'warnings' => $warnings,
+            ], (string) $line['itemtype'], (int) $line['items_id']);
+            if ($warnings !== []) {
+                EventLog::add($audits_id, EventLog::RESTORE_SKIPPED, ['warnings' => $warnings], (string) $line['itemtype'], (int) $line['items_id']);
+            }
+
+            $DB->commit();
+        } catch (AuditException $e) {
+            $DB->rollBack();
+            throw $e;
+        } catch (Throwable $e) {
+            $DB->rollBack();
+            Toolbox::logInFile('assetaudit', sprintf("[uncount audit %d line %d] %s\n", $audits_id, $lines_id, $e->getMessage()));
+            throw new AuditException(__('The line could not be un-counted. The error was logged.', 'assetaudit'));
+        }
+
+        return $warnings;
+    }
+
+    /**
+     * Line columns of a counted line set back to "not counted".
+     *
+     * @return array<string, mixed>
+     */
+    private static function getResetFields(): array
+    {
+        return [
+            'is_counted'             => 0,
+            'date_counted'           => null,
+            'users_id_counter'       => 0,
+            'locations_id_counted'   => 0,
+            'method'                 => null,
+            'code'                   => null,
+            'in_transit'             => null,
+            'moved_count'            => 0,
+            'prev_inventory_date'    => null,
+            'had_infocom'            => 0,
+            'prev_locations_id'      => 0,
+            'lock_preexisted'        => 0,
+            'written_inventory_date' => null,
+            'written_locations_id'   => null,
+            'lock_created'           => 0,
+            'warnings'               => null,
+            'date_mod'               => $_SESSION['glpi_currenttime'],
+        ];
+    }
+
+    /**
+     * Put back what the count wrote on the item (SPEC §7.1), only where the value is still the
+     * one the audit wrote; anything changed since is left as is and reported.
+     *
+     * - Date: back to the previous inventory date (empty if there was none); the Infocom record
+     *   itself is kept, even when the audit created it.
+     * - Location: back to the previous location, then the location lock is removed if the audit
+     *   created it.
+     *
+     * @param array<string, mixed> $line
+     * @return string[] warnings
+     */
+    public static function restoreLine(array $line): array
+    {
+        $itemtype = (string) $line['itemtype'];
+        $items_id = (int) $line['items_id'];
+        $warnings = [];
+
+        $item = is_a($itemtype, CommonDBTM::class, true) ? getItemForItemtype($itemtype) : null;
+        if (!$item || !$item->getFromDB($items_id)) {
+            return [self::RESTORE_SKIPPED_ITEM];
+        }
+
+        // Date of last physical inventory.
+        $written_date = $line['written_inventory_date'];
+        if ($written_date !== null) {
+            $prev_date = $line['prev_inventory_date'];
+            $infocom   = new Infocom();
+            if (!$infocom->getFromDBforDevice($itemtype, $items_id) || ($infocom->fields['inventory_date'] ?? null) !== $written_date) {
+                $warnings[] = self::RESTORE_SKIPPED_DATE;
+            } elseif ($prev_date !== $written_date) {
+                $infocom->update([
+                    'id'             => (int) $infocom->getID(),
+                    'inventory_date' => $prev_date,
+                    '_no_message'    => true,
+                ]);
+                $check = new Infocom();
+                if (!$check->getFromDBforDevice($itemtype, $items_id) || ($check->fields['inventory_date'] ?? null) !== $prev_date) {
+                    $warnings[] = self::RESTORE_SKIPPED_DATE;
+                }
+            }
+        }
+
+        // Location, then the lock the audit created.
+        if ($line['written_locations_id'] !== null) {
+            $written_loc = (int) $line['written_locations_id'];
+            $prev_loc    = (int) $line['prev_locations_id'];
+            if ((int) ($item->fields['locations_id'] ?? 0) !== $written_loc) {
+                $warnings[] = self::RESTORE_SKIPPED_LOCATION;
+            } else {
+                if ($prev_loc !== $written_loc) {
+                    $item->update([
+                        'id'           => $items_id,
+                        'locations_id' => $prev_loc,
+                        '_no_message'  => true,
+                    ]);
+                }
+                // update() returns true even when a hook vetoed it: re-read (SPEC F11).
+                $reread = getItemForItemtype($itemtype);
+                if (!$reread || !$reread->getFromDB($items_id) || (int) ($reread->fields['locations_id'] ?? 0) !== $prev_loc) {
+                    $warnings[] = self::RESTORE_SKIPPED_LOCATION;
+                } elseif ((int) $line['lock_created'] === 1 && (int) $line['lock_preexisted'] === 0) {
+                    // The restore itself is a manual edit and re-locks the field: remove our lock.
+                    (new Lockedfield())->deleteByCriteria([
+                        'itemtype'  => $itemtype,
+                        'items_id'  => $items_id,
+                        'field'     => 'locations_id',
+                        'is_global' => 0,
+                    ], true);
+                }
+            }
+        }
+
+        return $warnings;
+    }
+
     private static function hasLocationLock(string $itemtype, int $items_id): bool
     {
         return countElementsInTable(Lockedfield::getTable(), [
@@ -724,6 +923,9 @@ final class CountManager
             self::WARNING_IN_TRANSIT           => __('In transit: location not changed, receive it in transitmanager', 'assetaudit'),
             self::WARNING_LOCATION_VETOED      => __('Location change refused by GLPI', 'assetaudit'),
             self::WARNING_LOCATION_NOT_VISIBLE => __("Location not available in the item's entity: not changed", 'assetaudit'),
+            self::RESTORE_SKIPPED_DATE         => __('Inventory date changed since the count: not restored', 'assetaudit'),
+            self::RESTORE_SKIPPED_LOCATION     => __('Location changed since the count (or change refused): not restored', 'assetaudit'),
+            self::RESTORE_SKIPPED_ITEM         => __('Item no longer exists: nothing restored', 'assetaudit'),
         ];
     }
 }
