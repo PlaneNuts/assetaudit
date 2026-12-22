@@ -1,6 +1,38 @@
 # Changelog
 
-## 0.5.0 (unreleased): P4 completion, results and downloads
+## 1.0.0 (unreleased): P5 hardening
+
+First release: physical inventory audits with scanning, inventory date and location updates,
+undo, variances and downloads (see 0.1.0–0.5.0 below). Changes since 0.5.0, from a security
+review against the specification and large-audit checks:
+
+**Security**
+- Undo (un-count and cancel) no longer writes to an item that is now in an entity you don't work
+  in (moved since the count, or an unexpected find from someone else's entity): it is left as it
+  is, with a warning.
+- A cancel or completion that takes longer than an hour is no longer released halfway by the
+  `AuditClaimRelease` automatic action: the running request keeps its claim fresh, and checks
+  that it still holds it before committing.
+- Scans, unknown codes and location changes are written under the open-audit guard, so nothing
+  slips into a cart once an audit is being completed or cancelled. Completing also removes any
+  leftover cart rows.
+- Unknown codes, and the location an item was counted in, are only shown for locations of the
+  entities you work in. The audit list's counted / expected totals only count your part.
+- A choice between several matches is recorded as a scan only when the code really matches the
+  item; otherwise it is marked *Manual*.
+- Refresh is refused on the server (not only hidden) while an interrupted cancel is pending.
+
+**Undo**
+- When someone changed an item's date or location between two counts, undo now goes back to
+  their value instead of the one from before the first count.
+
+**Performance**
+- The cart is built with a few queries per item type instead of several per row (every scan
+  returns it).
+- Completing writes the results with one update per group of lines; the results page classifies
+  the lines once per request.
+
+## 0.5.0 (unreleased): P4 completion, results and downloads (tested)
 
 - **Complete audit** (the starter with Start, or Manage, covering all the audit's entities). Refused
   while carts are not submitted: the page lists whose carts are pending, and Manage can **discard

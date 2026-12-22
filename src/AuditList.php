@@ -67,7 +67,8 @@ final class AuditList
 
         $start = $filters['start'] >= $total ? 0 : $filters['start'];
 
-        $rows = [];
+        $scope = AuditScope::getEntities() ?: [-1];
+        $rows  = [];
         foreach (
             $DB->request([
                 'FROM'   => Install::TABLE_AUDITS,
@@ -90,14 +91,17 @@ final class AuditList
                 'starter'      => getUserName((int) $audit['users_id']),
                 'date_start'   => (string) ($audit['date_creation'] ?? ''),
                 'date_end'     => (string) ($audit['date_completed'] ?? $audit['date_cancelled'] ?? ''),
+                // Only the user's part of the audit, like the audit page counters.
                 'expected'     => countElementsInTable(Install::TABLE_LINES, [
                     'plugin_assetaudit_audits_id' => $id,
                     'is_expected'                 => 1,
+                    'snap_entities_id'            => $scope,
                 ]),
                 'counted'      => countElementsInTable(Install::TABLE_LINES, [
                     'plugin_assetaudit_audits_id' => $id,
                     'is_expected'                 => 1,
                     'is_counted'                  => 1,
+                    'snap_entities_id'            => $scope,
                 ]),
             ];
         }

@@ -459,6 +459,9 @@ final class AuditManager
         $audits_id = (int) $audit->getID();
         $entities  = self::getAuditEntities($audits_id);
         $itemtypes = self::getAuditItemtypes($audits_id);
+        if (self::hasInterruptedCancel($audits_id)) {
+            throw new AuditException(__('A cancellation of this audit was interrupted. Cancel it again to finish.', 'assetaudit'));
+        }
 
         $DB->beginTransaction();
         try {
@@ -576,6 +579,22 @@ final class AuditManager
         return $DB->affectedRows() === 1;
     }
 
+    /**
+     * Keep a running claim fresh, so the stale-claim cron (AuditClaimRelease) never releases an
+     * audit that is still being cancelled or completed.
+     */
+    private static function touchClaim(int $audits_id): void
+    {
+        /** @var \DBmysql $DB */
+        global $DB;
+
+        $DB->update(
+            Install::TABLE_AUDITS,
+            ['date_claim' => date('Y-m-d H:i:s')],
+            ['id' => $audits_id, 'status' => Audit::STATUS_BUSY]
+        );
+    }
+
     /* ------------------------------------------------------------------ */
     /* Cancel                                                              */
     /* ------------------------------------------------------------------ */
@@ -655,6 +674,7 @@ final class AuditManager
                     'LIMIT' => 200,
                 ]), false);
 
+                self::touchClaim($audits_id);
                 foreach ($lines as $line) {
                     $last_id = (int) $line['id'];
                     $DB->beginTransaction();
@@ -718,6 +738,10 @@ final class AuditManager
                 ],
                 ['id' => $audits_id, 'status' => Audit::STATUS_BUSY]
             );
+            if ($DB->affectedRows() !== 1) {
+                // The claim was lost meanwhile (released as stale): nothing here may be committed.
+                throw new \RuntimeException('The audit is no longer claimed by this cancel.');
+            }
             EventLog::add($audits_id, EventLog::CANCEL, $result);
             $DB->commit();
             $in_tx = false;
@@ -861,9 +885,16 @@ final class AuditManager
             }
 
             Results::freeze($audits_id);
+            self::touchClaim($audits_id);
 
             $DB->beginTransaction();
             $in_tx = true;
+            // Empty carts only (checked above), but rows could exist from a race: remove them all.
+            $DB->delete(Install::TABLE_CARTITEMS, ['plugin_assetaudit_carts_id' => new QuerySubQuery([
+                'SELECT' => 'id',
+                'FROM'   => Install::TABLE_CARTS,
+                'WHERE'  => ['plugin_assetaudit_audits_id' => $audits_id],
+            ])]);
             $DB->delete(Install::TABLE_CARTS, ['plugin_assetaudit_audits_id' => $audits_id]);
             $DB->delete(Install::TABLE_ACTIVESCOPES, ['plugin_assetaudit_audits_id' => $audits_id]);
             $DB->update(
@@ -879,6 +910,10 @@ final class AuditManager
                 ],
                 ['id' => $audits_id, 'status' => Audit::STATUS_BUSY]
             );
+            if ($DB->affectedRows() !== 1) {
+                // The claim was lost meanwhile (released as stale): nothing here may be committed.
+                throw new \RuntimeException('The audit is no longer claimed by this completion.');
+            }
             EventLog::add($audits_id, EventLog::COMPLETE);
             $DB->commit();
             $in_tx = false;

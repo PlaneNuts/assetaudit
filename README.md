@@ -7,8 +7,7 @@ physical inventory** set to today and its **location** corrected. While counting
 remains (downloadable); on completion, the variances.
 
 - GLPI 11.0.x (tested target: 11.0.14), PHP 8.2+
-- Status: **0.5.0, in development**. The full workflow is in place: start, count, undo,
-  complete, results and downloads. Hardening and 1.0.0 follow.
+- Status: **1.0.0**: start, count, undo, complete, reopen, results and downloads.
 
 ## Install
 
@@ -78,7 +77,18 @@ Both put back the inventory date and location the count replaced, and remove the
 if the audit created it, but **only where the value is still the one the audit wrote**: anything
 changed since is left alone and reported. Financial information records created by the audit are
 kept (with an empty date). Effects of asset business rules that ran on the location change are not
-undone.
+undone. Items now in an entity you don't work in are never touched by undo. If someone changed
+an item between two counts, undo goes back to their value.
+
+## Known side effects and caveats
+
+- Setting the inventory date may **autofill other empty dates** of the financial information,
+  if the entity is configured to do so (Administration > Entities > Assets).
+- A location change **locks the location** on inventory-managed items and runs asset business
+  rules, exactly like a manual edit.
+- Items managed globally (one record for several units) count as one item.
+- The plugin's rights let counters update the inventory date and location of assets in their
+  entities **without the Update right on those assets**. Grant Count accordingly.
 
 ## Completing and results
 

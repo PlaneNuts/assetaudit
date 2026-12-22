@@ -39,6 +39,7 @@ final class CountManager
     public const RESTORE_SKIPPED_DATE     = 'restore_skipped_date';
     public const RESTORE_SKIPPED_LOCATION = 'restore_skipped_location';
     public const RESTORE_SKIPPED_ITEM     = 'restore_skipped_item';
+    public const RESTORE_SKIPPED_SCOPE    = 'restore_skipped_scope';
 
     /* ------------------------------------------------------------------ */
     /* Access                                                              */
@@ -131,6 +132,34 @@ final class CountManager
     /* ------------------------------------------------------------------ */
 
     /**
+     * Run a small write under the open-audit guard (row lock + status check), so it can't slip in
+     * after a complete or cancel claimed the audit.
+     *
+     * @template T
+     * @param callable(): T $write
+     * @return T
+     * @throws AuditException
+     */
+    private static function whileOpen(Audit $audit, callable $write): mixed
+    {
+        /** @var \DBmysql $DB */
+        global $DB;
+
+        $DB->beginTransaction();
+        try {
+            if (!AuditManager::guardOpen((int) $audit->getID())) {
+                throw new AuditException(__('This audit is not open.', 'assetaudit'));
+            }
+            $result = $write();
+            $DB->commit();
+            return $result;
+        } catch (Throwable $e) {
+            $DB->rollBack();
+            throw $e;
+        }
+    }
+
+    /**
      * The user's cart in this audit, or null if they have none yet.
      *
      * @return array<string, mixed>|null
@@ -165,6 +194,14 @@ final class CountManager
         if (!isset(self::getLocationChoices($audit)[$locations_id])) {
             throw new AuditException(__('Choose a location from the list.', 'assetaudit'));
         }
+
+        self::whileOpen($audit, static fn() => self::writeLocation($audit, $locations_id));
+    }
+
+    private static function writeLocation(Audit $audit, int $locations_id): void
+    {
+        /** @var \DBmysql $DB */
+        global $DB;
 
         $cart = self::getCart($audit);
         if ($cart === null) {
@@ -231,13 +268,13 @@ final class CountManager
 
         $matches = ItemLookup::find($code);
         if ($matches === []) {
-            $DB->insert(Install::TABLE_UNKNOWNCODES, [
+            self::whileOpen($audit, static fn() => $DB->insert(Install::TABLE_UNKNOWNCODES, [
                 'plugin_assetaudit_audits_id' => (int) $audit->getID(),
                 'code'                        => $code,
                 'locations_id'                => (int) $cart['locations_id'],
                 'users_id'                    => (int) Session::getLoginUserID(),
                 'date_creation'               => $_SESSION['glpi_currenttime'],
-            ]);
+            ]));
             return [
                 'status'  => 'unknown',
                 'message' => sprintf(__('No item found for "%s". The code was recorded as unknown.', 'assetaudit'), $code),
@@ -269,8 +306,22 @@ final class CountManager
         if ($item === null) {
             throw new AuditException(__('Item not found.', 'assetaudit'));
         }
-        $method = $method === self::METHOD_MANUAL ? self::METHOD_MANUAL : self::METHOD_SCAN;
         $code   = mb_substr(trim($code), 0, ItemLookup::MAX_CODE_LENGTH);
+        $method = $method === self::METHOD_MANUAL ? self::METHOD_MANUAL : self::METHOD_SCAN;
+        // A pick after several matches is a scan only if the code really matches this item;
+        // otherwise it is recorded as a manual add (the Manual mark must be reliable).
+        if ($method === self::METHOD_SCAN) {
+            $matched = false;
+            foreach ($code === '' ? [] : ItemLookup::find($code) as $match) {
+                if ($match::class === $item::class && (int) $match->getID() === (int) $item->getID()) {
+                    $matched = true;
+                    break;
+                }
+            }
+            if (!$matched) {
+                $method = self::METHOD_MANUAL;
+            }
+        }
         return self::addToCart($audit, $cart, $item, $method, $code === '' ? null : $code);
     }
 
@@ -322,14 +373,16 @@ final class CountManager
         }
 
         try {
-            $DB->insert(Install::TABLE_CARTITEMS, [
+            self::whileOpen($audit, static fn() => $DB->insert(Install::TABLE_CARTITEMS, [
                 'plugin_assetaudit_carts_id' => $carts_id,
                 'itemtype'                   => $item::class,
                 'items_id'                   => (int) $item->getID(),
                 'code'                       => $code,
                 'method'                     => $method,
                 'date_creation'              => $_SESSION['glpi_currenttime'],
-            ]);
+            ]));
+        } catch (AuditException $e) {
+            throw $e;
         } catch (Throwable $e) {
             // Same item scanned twice at once (UNIQUE cart + item): one row is enough.
             return [
@@ -367,7 +420,8 @@ final class CountManager
     }
 
     /**
-     * The user's cart for display: location and rows with their flags.
+     * The user's cart for display: location and rows with their flags. Every scan answer carries
+     * it, so it is built with a few queries per item type, not per row.
      *
      * @return array{locations_id: int, rows: array<int, array<string, mixed>>, max: int}
      */
@@ -376,27 +430,43 @@ final class CountManager
         /** @var \DBmysql $DB */
         global $DB;
 
-        $cart  = self::getCart($audit);
-        $rows  = [];
+        $cart = self::getCart($audit);
+        $rows = [];
         if ($cart !== null) {
-            foreach (
-                $DB->request([
-                    'FROM'  => Install::TABLE_CARTITEMS,
-                    'WHERE' => ['plugin_assetaudit_carts_id' => (int) $cart['id']],
-                    'ORDER' => 'id DESC',
-                ]) as $row
-            ) {
-                $item = ItemLookup::get((string) $row['itemtype'], (int) $row['items_id']);
+            $cart_items = iterator_to_array($DB->request([
+                'FROM'  => Install::TABLE_CARTITEMS,
+                'WHERE' => ['plugin_assetaudit_carts_id' => (int) $cart['id']],
+                'ORDER' => 'id DESC',
+            ]), false);
+
+            $by_type = [];
+            foreach ($cart_items as $row) {
+                $by_type[(string) $row['itemtype']][] = (int) $row['items_id'];
+            }
+            $items = [];
+            $lines = [];
+            $transit = [];
+            $visible = array_keys(self::getLocationChoices($audit));
+            foreach ($by_type as $itemtype => $ids) {
+                $items[$itemtype]   = ItemLookup::getRows($itemtype, $ids);
+                $lines[$itemtype]   = self::getLines((int) $audit->getID(), $itemtype, array_keys($items[$itemtype]));
+                $transit[$itemtype] = TransitInfo::getReferences($itemtype, array_keys($items[$itemtype]));
+            }
+
+            foreach ($cart_items as $row) {
+                $itemtype = (string) $row['itemtype'];
+                $items_id = (int) $row['items_id'];
+                $fields   = $items[$itemtype][$items_id] ?? null;
                 $rows[] = [
                     'cartitems_id' => (int) $row['id'],
                     'method'       => (string) $row['method'],
                     'message'      => (string) ($row['message'] ?? ''),
-                ] + ($item !== null
-                    ? self::describeItem($audit, $item)
+                ] + ($fields !== null
+                    ? self::describeFields($itemtype, $fields, $lines[$itemtype][$items_id] ?? null, $transit[$itemtype][$items_id] ?? null, $visible)
                     // No longer in scope (moved, deleted…): shown without any of its data.
-                    : ['type' => '', 'itemtype' => (string) $row['itemtype'], 'items_id' => (int) $row['items_id'],
+                    : ['type' => '', 'itemtype' => $itemtype, 'items_id' => $items_id,
                         'name' => __('Item not found.', 'assetaudit'), 'serial' => '', 'otherserial' => '',
-                        'flags' => [], 'missing' => true]);
+                        'location' => '', 'entity' => '', 'flags' => [], 'missing' => true]);
             }
         }
         return [
@@ -407,41 +477,91 @@ final class CountManager
     }
 
     /**
-     * An item as the count screen shows it: identity plus flags (already counted, unexpected,
-     * in transit).
+     * An item as the count screen shows it (scan choices, search results).
      *
      * @return array<string, mixed>
      */
     public static function describeItem(Audit $audit, CommonDBTM $item): array
     {
-        $line  = self::getLine((int) $audit->getID(), $item::class, (int) $item->getID());
+        $items_id = (int) $item->getID();
+        $transit  = TransitInfo::getReferences($item::class, [$items_id]);
+        return self::describeFields(
+            $item::class,
+            $item->fields,
+            self::getLine((int) $audit->getID(), $item::class, $items_id),
+            $transit[$items_id] ?? null,
+            array_keys(self::getLocationChoices($audit))
+        );
+    }
+
+    /**
+     * Identity plus flags (already counted, unexpected, in transit).
+     *
+     * @param array<string, mixed> $fields
+     * @param array<string, mixed>|null $line
+     * @param int[] $visible_locations locations whose name the user may see
+     * @return array<string, mixed>
+     */
+    private static function describeFields(string $itemtype, array $fields, ?array $line, ?string $transit_ref, array $visible_locations): array
+    {
         $flags = [];
         if ($line !== null && (int) $line['is_counted'] === 1) {
-            $flags['counted'] = sprintf(
-                __('Already counted in %s', 'assetaudit'),
-                Dropdown::getDropdownName('glpi_locations', (int) $line['locations_id_counted'])
-            );
+            $counted_in = (int) $line['locations_id_counted'];
+            $flags['counted'] = in_array($counted_in, $visible_locations, true)
+                ? sprintf(__('Already counted in %s', 'assetaudit'), Dropdown::getDropdownName('glpi_locations', $counted_in))
+                : __('Already counted in another entity', 'assetaudit');
         }
         if ($line === null || (int) $line['is_expected'] === 0) {
             $flags['unexpected'] = __('Not on the expected list', 'assetaudit');
         }
-        $transit = TransitInfo::getReferences($item::class, [(int) $item->getID()]);
-        if ($transit !== []) {
-            $flags['in_transit'] = sprintf(__('In transit (shipment %s)', 'assetaudit'), reset($transit));
+        if ($transit_ref !== null) {
+            $flags['in_transit'] = sprintf(__('In transit (shipment %s)', 'assetaudit'), $transit_ref);
         }
 
+        $items_id = (int) $fields['id'];
         return [
-            'type'        => $item::getTypeName(1),
-            'itemtype'    => $item::class,
-            'items_id'    => (int) $item->getID(),
-            'name'        => trim((string) ($item->fields['name'] ?? '')) !== '' ? (string) $item->fields['name'] : '#' . $item->getID(),
-            'serial'      => (string) ($item->fields['serial'] ?? ''),
-            'otherserial' => (string) ($item->fields['otherserial'] ?? ''),
-            'location'    => Dropdown::getDropdownName('glpi_locations', (int) ($item->fields['locations_id'] ?? 0)),
-            'entity'      => Dropdown::getDropdownName('glpi_entities', (int) $item->fields['entities_id']),
+            'type'        => $itemtype::getTypeName(1),
+            'itemtype'    => $itemtype,
+            'items_id'    => $items_id,
+            'name'        => trim((string) ($fields['name'] ?? '')) !== '' ? (string) $fields['name'] : '#' . $items_id,
+            'serial'      => (string) ($fields['serial'] ?? ''),
+            'otherserial' => (string) ($fields['otherserial'] ?? ''),
+            'location'    => (int) ($fields['locations_id'] ?? 0) > 0
+                ? Dropdown::getDropdownName('glpi_locations', (int) $fields['locations_id'])
+                : '',
+            'entity'      => Dropdown::getDropdownName('glpi_entities', (int) $fields['entities_id']),
             'flags'       => $flags,
             'missing'     => false,
         ];
+    }
+
+    /**
+     * Lines of several items of one type, keyed by items_id.
+     *
+     * @param int[] $ids
+     * @return array<int, array<string, mixed>>
+     */
+    private static function getLines(int $audits_id, string $itemtype, array $ids): array
+    {
+        /** @var \DBmysql $DB */
+        global $DB;
+
+        $lines = [];
+        foreach (array_chunk($ids, 1000) as $chunk) {
+            foreach (
+                $DB->request([
+                    'FROM'  => Install::TABLE_LINES,
+                    'WHERE' => [
+                        'plugin_assetaudit_audits_id' => $audits_id,
+                        'itemtype'                    => $itemtype,
+                        'items_id'                    => $chunk,
+                    ],
+                ]) as $row
+            ) {
+                $lines[(int) $row['items_id']] = $row;
+            }
+        }
+        return $lines;
     }
 
     /**
@@ -694,6 +814,19 @@ final class CountManager
             ];
         } else {
             $update['moved_count'] = (int) $line['moved_count'] + 1;
+            // Someone changed a value between the counts: undo must go back to THEIR value, not
+            // to the one before the first count (the audit never wrote theirs).
+            if ($prev_date !== $line['written_inventory_date']) {
+                $update['prev_inventory_date'] = $prev_date;
+                $update['had_infocom']         = (int) $had_infocom;
+            }
+            $ours = $line['written_locations_id'] !== null ? (int) $line['written_locations_id'] : (int) $line['prev_locations_id'];
+            if ($relocated && $prev_location !== $ours) {
+                $update['prev_locations_id'] = $prev_location;
+                // Their edit owns the lock from now on.
+                $update['lock_preexisted'] = (int) $lock_before;
+                $update['lock_created']    = (int) (!$lock_before && self::hasLocationLock($itemtype, $items_id));
+            }
         }
         $DB->update(Install::TABLE_LINES, $update, ['id' => (int) $line['id']]);
         $DB->delete(Install::TABLE_CARTITEMS, ['id' => (int) $cart_item['id']]);
@@ -850,6 +983,11 @@ final class CountManager
         if (!$item || !$item->getFromDB($items_id)) {
             return [self::RESTORE_SKIPPED_ITEM];
         }
+        // Every write re-validates scope: an item now in an entity the user does not cover (moved
+        // since, or an unexpected find from someone else's entity) is left as it is.
+        if (!AuditScope::covers((int) $item->fields['entities_id'])) {
+            return [self::RESTORE_SKIPPED_SCOPE];
+        }
 
         // Date of last physical inventory.
         $written_date = $line['written_inventory_date'];
@@ -926,6 +1064,7 @@ final class CountManager
             self::RESTORE_SKIPPED_DATE         => __('Inventory date changed since the count: not restored', 'assetaudit'),
             self::RESTORE_SKIPPED_LOCATION     => __('Location changed since the count (or change refused): not restored', 'assetaudit'),
             self::RESTORE_SKIPPED_ITEM         => __('Item no longer exists: nothing restored', 'assetaudit'),
+            self::RESTORE_SKIPPED_SCOPE        => __('Item is in an entity you do not work in: nothing restored', 'assetaudit'),
         ];
     }
 }

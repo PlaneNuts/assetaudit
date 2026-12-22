@@ -210,6 +210,46 @@ final class ItemLookup
     }
 
     /**
+     * Several items of one type at once, checked like get(): searchable type, in scope, not
+     * deleted, not a template. Items failing a check are simply absent from the result.
+     *
+     * @param int[] $ids
+     * @return array<int, array<string, mixed>> items_id => row (id, entities_id and the identity
+     *                                           columns the type has)
+     */
+    public static function getRows(string $itemtype, array $ids): array
+    {
+        /** @var \DBmysql $DB */
+        global $DB;
+
+        $ids      = array_values(array_unique(array_filter(array_map('intval', $ids), static fn(int $id) => $id > 0)));
+        $entities = AuditScope::getEntities();
+        if ($ids === [] || $entities === [] || !in_array($itemtype, self::getSearchableItemtypes(), true)) {
+            return [];
+        }
+        $table   = $itemtype::getTable();
+        $columns = ["$table.id", "$table.entities_id"];
+        foreach (['name', 'serial', 'otherserial', 'locations_id'] as $column) {
+            if ($DB->fieldExists($table, $column)) {
+                $columns[] = "$table.$column";
+            }
+        }
+        $rows = [];
+        foreach (array_chunk($ids, 1000) as $chunk) {
+            foreach (
+                $DB->request([
+                    'SELECT' => $columns,
+                    'FROM'   => $table,
+                    'WHERE'  => ["$table.id" => $chunk] + self::assetCriteria($itemtype, $table, $entities),
+                ]) as $row
+            ) {
+                $rows[(int) $row['id']] = $row;
+            }
+        }
+        return $rows;
+    }
+
+    /**
      * @param array<string, array{0: class-string<CommonDBTM>, 1: int}> $found
      * @return array<int, CommonDBTM>
      */

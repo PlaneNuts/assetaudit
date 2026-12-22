@@ -154,12 +154,16 @@ final class Results
                 'ORDER' => 'id',
                 'LIMIT' => self::BATCH,
             ]), false);
+            // One UPDATE per distinct (result, detail) in the batch, not one per line.
+            $groups = [];
             foreach (self::classify($lines, $entities) as $lines_id => [$result, $detail]) {
-                $DB->update(
-                    Install::TABLE_LINES,
-                    ['result' => $result, 'result_detail' => $detail === null ? null : mb_substr($detail, 0, 255)],
-                    ['id' => $lines_id]
-                );
+                $detail = $detail === null ? null : mb_substr($detail, 0, 255);
+                $key    = $result . "\x00" . ($detail ?? "\x01");
+                $groups[$key]['values'] = ['result' => $result, 'result_detail' => $detail];
+                $groups[$key]['ids'][]  = $lines_id;
+            }
+            foreach ($groups as $group) {
+                $DB->update(Install::TABLE_LINES, $group['values'], ['id' => $group['ids']]);
             }
             if ($lines !== []) {
                 $last_id = (int) end($lines)['id'];
@@ -210,6 +214,11 @@ final class Results
         /** @var \DBmysql $DB */
         global $DB;
 
+        // The results page asks for the summary and a group: classify once per request.
+        if ($this->lines !== null) {
+            return $this->lines;
+        }
+
         $lines = iterator_to_array($DB->request([
             'FROM'  => Install::TABLE_LINES,
             'WHERE' => $this->getVisibleCriteria(),
@@ -227,8 +236,11 @@ final class Results
                 $lines[$index]['result_detail'] = $detail;
             }
         }
-        return array_values(array_filter($lines, static fn(array $line) => $line['result'] !== null));
+        return $this->lines = array_values(array_filter($lines, static fn(array $line) => $line['result'] !== null));
     }
+
+    /** @var array<int, array<string, mixed>>|null */
+    private ?array $lines = null;
 
     /**
      * @return array<string, int> group => number of visible lines

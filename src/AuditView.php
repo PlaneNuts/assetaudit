@@ -41,6 +41,33 @@ final class AuditView
     /** @var int[] */
     private array $scope;
 
+    /** @var int[]|null locations of the audit entities the user covers (and recursive ancestors) */
+    private ?array $visible_locations = null;
+
+    /**
+     * Locations whose name the user may see in this audit: the ones they could count in.
+     *
+     * @return int[]
+     */
+    private function getVisibleLocations(): array
+    {
+        return $this->visible_locations ??= array_keys(CountManager::getLocationChoices($this->audit));
+    }
+
+    /**
+     * Unknown codes the user may see: scanned in a location they can see (SPEC §4).
+     *
+     * @return array<string, mixed>
+     */
+    private function getUnknownCriteria(): array
+    {
+        $locations = $this->getVisibleLocations();
+        return [
+            'plugin_assetaudit_audits_id' => $this->audits_id,
+            'locations_id'                => $locations === [] ? [-1] : $locations,
+        ];
+    }
+
     public function __construct(Audit $audit)
     {
         $this->audit          = $audit;
@@ -149,9 +176,7 @@ final class AuditView
             'remaining'  => $this->countLines($open + TransitInfo::getInTransitCriteria(false), true),
             'in_transit' => $this->countLines($open + TransitInfo::getInTransitCriteria(true), true),
             'unexpected' => $this->countLines(["$lines.is_expected" => 0]),
-            'unknown'    => countElementsInTable(Install::TABLE_UNKNOWNCODES, [
-                'plugin_assetaudit_audits_id' => $this->audits_id,
-            ]),
+            'unknown'    => countElementsInTable(Install::TABLE_UNKNOWNCODES, $this->getUnknownCriteria()),
         ];
     }
 
@@ -322,7 +347,8 @@ final class AuditView
                     && CountManager::canUncountLine($line),
                 'restored'          => $line['date_restored'] !== null,
                 'is_expected'       => (int) $line['is_expected'] === 1,
-                'counted_location'  => self::getLocationName((int) $line['locations_id_counted']),
+                // Named only when the user could count there (another entity's location stays anonymous).
+                'counted_location'  => self::getVisibleLocationName((int) $line['locations_id_counted']),
                 'counter'           => (int) $line['users_id_counter'] > 0 ? self::getUserLabel((int) $line['users_id_counter']) : '',
                 'date_counted'      => (string) ($line['date_counted'] ?? ''),
                 'method'            => (string) ($line['method'] ?? ''),
@@ -380,7 +406,7 @@ final class AuditView
         /** @var \DBmysql $DB */
         global $DB;
 
-        $where = ['plugin_assetaudit_audits_id' => $this->audits_id];
+        $where = $this->getUnknownCriteria();
         $total = countElementsInTable(Install::TABLE_UNKNOWNCODES, $where);
         $start = $start >= $total ? 0 : max(0, $start);
         $rows  = [];
@@ -412,6 +438,16 @@ final class AuditView
             return '';
         }
         return self::$names['location'][$locations_id] ??= Dropdown::getDropdownName('glpi_locations', $locations_id);
+    }
+
+    private function getVisibleLocationName(int $locations_id): string
+    {
+        if ($locations_id <= 0) {
+            return '';
+        }
+        return in_array($locations_id, $this->getVisibleLocations(), true)
+            ? self::getLocationName($locations_id)
+            : __('A location of another entity', 'assetaudit');
     }
 
     private static function getEntityName(int $entities_id): string

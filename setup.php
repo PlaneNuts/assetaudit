@@ -16,7 +16,7 @@ use Glpi\Plugin\Hooks;
 use GlpiPlugin\Assetaudit\Menu;
 use GlpiPlugin\Assetaudit\Profile as AuditProfile;
 
-define('PLUGIN_ASSETAUDIT_VERSION', '0.5.0');
+define('PLUGIN_ASSETAUDIT_VERSION', '1.0.0');
 
 // Minimal GLPI version, inclusive
 define('PLUGIN_ASSETAUDIT_MIN_GLPI_VERSION', '11.0.0');
