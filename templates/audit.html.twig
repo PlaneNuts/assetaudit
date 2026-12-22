@@ -23,6 +23,26 @@
                 {% endif %}
             </h3>
             <div class="card-actions">
+                {% if can_complete %}
+                    <form method="post" action="{{ form_url }}" class="d-inline">
+                        <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="id" value="{{ audit.id }}">
+                        <button type="submit" name="complete" value="1" class="btn btn-sm btn-success"
+                                data-assetaudit-confirm="{{ __('Complete this audit? Its results become final and nobody can count in it any more (Manage can reopen it).', 'assetaudit') }}">
+                            <i class="ti ti-flag-check"></i><span>{{ __('Complete audit', 'assetaudit') }}</span>
+                        </button>
+                    </form>
+                {% endif %}
+                {% if can_reopen %}
+                    <form method="post" action="{{ form_url }}" class="d-inline">
+                        <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="id" value="{{ audit.id }}">
+                        <button type="submit" name="reopen" value="1" class="btn btn-sm btn-outline-primary"
+                                data-assetaudit-confirm="{{ __('Reopen this audit? Counting becomes possible again and its results are no longer final.', 'assetaudit') }}">
+                            <i class="ti ti-lock-open"></i><span>{{ __('Reopen audit', 'assetaudit') }}</span>
+                        </button>
+                    </form>
+                {% endif %}
                 {% if can_cancel %}
                     <form method="post" action="{{ form_url }}" class="d-inline">
                         <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
@@ -53,6 +73,35 @@
                 <div class="alert alert-danger">
                     <i class="ti ti-alert-triangle me-1"></i>
                     {{ __('A cancellation of this audit was interrupted: some counted items were already restored. Cancel it again to finish; counting is blocked until then.', 'assetaudit') }}
+                </div>
+            {% endif %}
+            {% if audit.status == 'completed' %}
+                <div class="alert alert-success">
+                    <i class="ti ti-flag-check me-1"></i>
+                    {{ __('Completed by %1$s on %2$s. The results below are final.', 'assetaudit')|format(audit.completer, audit.date_completed|formatted_datetime) }}
+                </div>
+            {% endif %}
+            {% if pending_carts is not empty %}
+                <div class="alert alert-warning">
+                    <div class="d-flex align-items-center">
+                        <div>
+                            <i class="ti ti-shopping-cart me-1"></i>
+                            {{ __('Carts not submitted yet (the audit can only be completed without them):', 'assetaudit') }}
+                            {% for cart in pending_carts %}
+                                <span class="badge bg-yellow-lt ms-1">{{ cart.user }} ({{ cart.items }})</span>
+                            {% endfor %}
+                        </div>
+                        {% if can_discard %}
+                            <form method="post" action="{{ form_url }}" class="ms-auto">
+                                <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="id" value="{{ audit.id }}">
+                                <button type="submit" name="discard_carts" value="1" class="btn btn-sm btn-outline-danger"
+                                        data-assetaudit-confirm="{{ __('Discard every pending cart of this audit? The scanned items in them are not counted.', 'assetaudit') }}">
+                                    <i class="ti ti-trash"></i><span>{{ __('Discard carts', 'assetaudit') }}</span>
+                                </button>
+                            </form>
+                        {% endif %}
+                    </div>
                 </div>
             {% endif %}
             {% if audit.status == 'cancelled' %}
@@ -191,22 +240,43 @@
         <div class="card-header">
             <ul class="nav nav-tabs card-header-tabs">
                 {% for key, label in views %}
-                    {% if key != 'transit' or transit_available %}
                         <li class="nav-item">
                             <a class="nav-link {{ key == view ? 'active' : '' }}" href="{{ view_urls[key] }}">
                                 {{ label }}
-                                <span class="badge bg-secondary-lt ms-1">{{ {
-                                    'remaining': counters.remaining,
-                                    'transit': counters.in_transit,
-                                    'counted': counters.counted_all,
-                                    'unknown': counters.unknown,
-                                }[key] }}</span>
+                                {% if key != 'results' %}
+                                    <span class="badge bg-secondary-lt ms-1">{{ {
+                                        'remaining': counters.remaining,
+                                        'transit': counters.in_transit,
+                                        'counted': counters.counted_all,
+                                        'unknown': counters.unknown,
+                                    }[key] }}</span>
+                                {% endif %}
                             </a>
                         </li>
-                    {% endif %}
                 {% endfor %}
             </ul>
         </div>
+        {% set download = view == 'results' ? (downloads['results'] ?? null) : (view == 'remaining' ? (downloads['remaining'] ?? null) : null) %}
+        {% if view == 'results' or download is not null %}
+            <div class="card-body border-bottom d-flex flex-wrap align-items-center gap-2">
+                {% if view == 'results' %}
+                    {% if not frozen %}
+                        <span class="badge bg-yellow-lt me-2">{{ __('Preview: final when the audit is completed', 'assetaudit') }}</span>
+                    {% endif %}
+                    {% for key, label in group_labels %}
+                        <a href="{{ group_urls[key] }}" class="btn btn-sm {{ key == group ? 'btn-primary' : 'btn-outline-secondary' }}">
+                            {{ label }} <span class="badge bg-secondary-lt ms-1">{{ summary[key] ?? 0 }}</span>
+                        </a>
+                    {% endfor %}
+                {% endif %}
+                {% if download is not null %}
+                    <div class="ms-auto btn-group">
+                        <a class="btn btn-sm btn-outline-secondary" href="{{ download['csv'] }}"><i class="ti ti-file-type-csv"></i><span>CSV</span></a>
+                        <a class="btn btn-sm btn-outline-secondary" href="{{ download['xlsx'] }}"><i class="ti ti-file-spreadsheet"></i><span>XLSX</span></a>
+                    </div>
+                {% endif %}
+            </div>
+        {% endif %}
         {% if rows is empty %}
             <div class="card-body text-muted">
                 <i class="ti ti-info-circle me-1"></i>
@@ -215,7 +285,74 @@
                     'transit': __('No expected item is in transit.', 'assetaudit'),
                     'counted': __('Nothing has been counted yet.', 'assetaudit'),
                     'unknown': __('No unknown code was scanned.', 'assetaudit'),
+                    'results': __('No item in this group.', 'assetaudit'),
                 }[view] }}
+            </div>
+        {% elseif view == 'results' %}
+            <div class="table-responsive">
+                <table class="table table-hover card-table">
+                    <thead>
+                        <tr>
+                            <th>{{ __('Type') }}</th>
+                            <th>{{ __('Name') }}</th>
+                            <th>{{ __('ID') }}</th>
+                            <th>{{ __('Serial number') }}</th>
+                            <th>{{ __('Inventory number') }}</th>
+                            <th>{{ __('User') }}</th>
+                            <th>{{ __('Expected location', 'assetaudit') }}</th>
+                            <th>{{ __('Counted in', 'assetaudit') }}</th>
+                            <th>{{ __('Counted by', 'assetaudit') }}</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in rows %}
+                            <tr>
+                                <td>{{ row.type }}</td>
+                                <td>
+                                    {% if row.url is not empty %}
+                                        <a href="{{ row.url }}">{{ row.name is not empty ? row.name : ('#' ~ row.id) }}</a>
+                                    {% else %}
+                                        {{ row.name is not empty ? row.name : ('#' ~ row.id) }}
+                                    {% endif %}
+                                </td>
+                                <td>{{ row.id }}</td>
+                                <td>{{ row.serial }}</td>
+                                <td>{{ row.otherserial }}</td>
+                                <td>{{ row.user }}</td>
+                                <td>{{ row.expected_location }}</td>
+                                <td>
+                                    {{ row.counted_location }}
+                                    {% if row.relocated %}
+                                        <div class="small text-muted">{{ __('Was: %s', 'assetaudit')|format(row.prev_location is not empty ? row.prev_location : '-') }}</div>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    {{ row.counter }}
+                                    {% if row.date_counted is not empty %}
+                                        <div class="small text-muted">{{ row.date_counted|formatted_datetime }}</div>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    {% if row.result == 'missing_gone' %}
+                                        <span class="badge bg-orange-lt">{{ drift_labels[row.result_detail] ?? row.result_detail }}</span>
+                                    {% elseif row.result == 'in_transit' %}
+                                        <span class="badge bg-orange-lt">{{ __('Shipment %s', 'assetaudit')|format(row.result_detail) }}</span>
+                                    {% endif %}
+                                    {% if row.method == 'manual' %}
+                                        <span class="badge bg-secondary-lt">{{ __('Manual', 'assetaudit') }}</span>
+                                    {% endif %}
+                                    {% for warning in row.warnings %}
+                                        <span class="badge bg-orange-lt">{{ warning_labels[warning] ?? warning }}</span>
+                                    {% endfor %}
+                                    {% if row.restored %}
+                                        <span class="badge bg-secondary-lt">{{ __('Restored', 'assetaudit') }}</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
             </div>
         {% elseif view == 'unknown' %}
             <div class="table-responsive">

@@ -194,10 +194,13 @@ final class Install
             `lock_created` tinyint NOT NULL DEFAULT '0',
             `warnings` text,
             `date_restored` timestamp NULL DEFAULT NULL,
+            `result` varchar(32) DEFAULT NULL,
+            `result_detail` varchar(255) DEFAULT NULL,
             `date_mod` timestamp NULL DEFAULT NULL,
             PRIMARY KEY (`id`),
             UNIQUE KEY `unicity` (`plugin_assetaudit_audits_id`, `itemtype`, `items_id`),
             KEY `progress` (`plugin_assetaudit_audits_id`, `is_expected`, `is_counted`),
+            KEY `result` (`plugin_assetaudit_audits_id`, `result`),
             KEY `item` (`itemtype`, `items_id`),
             KEY `snap_users_id` (`snap_users_id`),
             KEY `snap_locations_id` (`snap_locations_id`),
@@ -296,6 +299,11 @@ final class Install
 
         // 0.4.0: when a cancel restored a counted line's values (lines are kept as the record).
         $migration->addField(self::TABLE_LINES, 'date_restored', 'timestamp', ['after' => 'warnings']);
+
+        // 0.5.0: result of each line, frozen when the audit is completed or cancelled.
+        $migration->addField(self::TABLE_LINES, 'result', 'varchar(32) DEFAULT NULL', ['after' => 'date_restored']);
+        $migration->addField(self::TABLE_LINES, 'result_detail', 'varchar(255) DEFAULT NULL', ['after' => 'result']);
+        $migration->addKey(self::TABLE_LINES, ['plugin_assetaudit_audits_id', 'result'], 'result');
     }
 
     private static function createDefaultConfig(): void

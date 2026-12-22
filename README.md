@@ -7,8 +7,8 @@ physical inventory** set to today and its **location** corrected. While counting
 remains (downloadable); on completion, the variances.
 
 - GLPI 11.0.x (tested target: 11.0.14), PHP 8.2+
-- Status: **0.4.0, in development**. Audits can be started, counted, un-counted and cancelled;
-  completion, results and downloads follow in the next versions.
+- Status: **0.5.0, in development**. The full workflow is in place: start, count, undo,
+  complete, results and downloads. Hardening and 1.0.0 follow.
 
 ## Install
 
@@ -79,6 +79,19 @@ if the audit created it, but **only where the value is still the one the audit w
 changed since is left alone and reported. Financial information records created by the audit are
 kept (with an empty date). Effects of asset business rules that ran on the location change are not
 undone.
+
+## Completing and results
+
+**Complete audit** (the starter with Start, or Manage, if they cover all the audit's entities)
+makes the results final. It is refused while someone's cart is not submitted; Manage can discard
+pending carts. Manage can **reopen** a completed audit.
+
+The **Results** tab groups the lines: missing, missing and no longer in the audit (deleted,
+purged or moved out), in transit, unexpected, relocated, counted as expected. While an audit is
+open, Manage sees a preview.
+
+Downloads (CSV, comma-separated, or XLSX): the remaining list while counting, and the full
+results with the unknown codes. Everyone with Read can download what they can see.
 
 The automatic action **AuditClaimRelease** (hourly, Setup > Automatic actions) releases audits
 left in *Processing* by a server error.

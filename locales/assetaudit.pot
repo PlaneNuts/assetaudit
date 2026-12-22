@@ -8,22 +8,27 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
 
-#: templates/audit.html.twig:379 templates/audits.html.twig:98
+#: templates/audit.html.twig:516 templates/audits.html.twig:98
 #, php-format
 msgid "%1$d-%2$d of %3$d"
 msgstr ""
 
-#: front/audit.form.php:112
+#: front/audit.form.php:118
 #, php-format
 msgid "%d item(s) could not be counted and stay in your cart with the reason."
 msgstr ""
 
-#: front/audit.form.php:106
+#: front/audit.form.php:195
+#, php-format
+msgid "%d item(s) in pending carts were discarded."
+msgstr ""
+
+#: front/audit.form.php:112
 #, php-format
 msgid "%d item(s) were counted with a warning: see the Counted list."
 msgstr ""
 
-#: front/audit.form.php:158
+#: front/audit.form.php:164
 #, php-format
 msgid "%d line(s) could not be restored. The errors were logged."
 msgstr ""
@@ -38,16 +43,16 @@ msgstr ""
 msgid "%s is already in your cart."
 msgstr ""
 
-#: templates/audit.html.twig:120
+#: templates/audit.html.twig:169
 #, php-format
 msgid "%s item(s) in your cart"
 msgstr ""
 
-#: src/CountManager.php:59
+#: src/AuditManager.php:837 src/CountManager.php:59
 msgid "A cancellation of this audit was interrupted. Cancel it again to finish."
 msgstr ""
 
-#: templates/audit.html.twig:55
+#: templates/audit.html.twig:75
 msgid "A cancellation of this audit was interrupted: some counted items were already restored. Cancel it again to finish; counting is blocked until then."
 msgstr ""
 
@@ -55,15 +60,15 @@ msgstr ""
 msgid "A scanned code matches"
 msgstr ""
 
-#: templates/audit.html.twig:117
+#: templates/audit.html.twig:166
 msgid "Add"
 msgstr ""
 
-#: templates/audit.html.twig:41
+#: templates/audit.html.twig:61
 msgid "Add the items that match this audit since it was started or last refreshed? Nothing is removed."
 msgstr ""
 
-#: templates/audit.html.twig:47 templates/audit_start.html.twig:20
+#: templates/audit.html.twig:67 templates/audit_start.html.twig:20
 msgid "All audits"
 msgstr ""
 
@@ -80,7 +85,7 @@ msgstr ""
 msgid "Also match a Fields plugin field"
 msgstr ""
 
-#: src/AuditManager.php:275
+#: src/AuditManager.php:275 src/AuditManager.php:956
 msgid "Another open audit already covers some of these entities and item types."
 msgstr ""
 
@@ -110,11 +115,11 @@ msgstr ""
 msgid "Audits"
 msgstr ""
 
-#: templates/audit.html.twig:32
+#: templates/audit.html.twig:52
 msgid "Cancel audit"
 msgstr ""
 
-#: templates/audit.html.twig:31
+#: templates/audit.html.twig:51
 msgid "Cancel this audit? The inventory date and location of every counted item are put back as they were before the count (unless they changed since), and nobody can count in it any more."
 msgstr ""
 
@@ -122,17 +127,21 @@ msgstr ""
 msgid "Cancelled"
 msgstr ""
 
-#: templates/audit.html.twig:61
+#: templates/audit.html.twig:110
 #, php-format
 msgid "Cancelled by %1$s on %2$s. The inventory date and location of counted items were put back where they had not changed since."
 msgstr ""
 
-#: front/audit.form.php:98
+#: front/audit.form.php:104
 #, php-format
 msgid "Cart submitted: %1$d item(s) counted, %2$d recounted, %3$d already counted here, %4$d relocated."
 msgstr ""
 
-#: templates/audit.html.twig:133
+#: templates/audit.html.twig:89
+msgid "Carts not submitted yet (the audit can only be completed without them):"
+msgstr ""
+
+#: templates/audit.html.twig:182
 msgid "Choose a location"
 msgstr ""
 
@@ -160,8 +169,16 @@ msgstr ""
 msgid "Closed"
 msgstr ""
 
-#: templates/audit.html.twig:225
+#: src/Export.php:139 templates/audit.html.twig:362
 msgid "Code"
+msgstr ""
+
+#: templates/audit.html.twig:32
+msgid "Complete audit"
+msgstr ""
+
+#: templates/audit.html.twig:31
+msgid "Complete this audit? Its results become final and nobody can count in it any more (Manage can reopen it)."
 msgstr ""
 
 #: src/Audit.php:104
@@ -172,6 +189,11 @@ msgstr ""
 msgid "Completed"
 msgstr ""
 
+#: templates/audit.html.twig:81
+#, php-format
+msgid "Completed by %1$s on %2$s. The results below are final."
+msgstr ""
+
 #: front/config.form.php:44
 msgid "Configuration saved."
 msgstr ""
@@ -180,15 +202,15 @@ msgstr ""
 msgid "Core hardware and active custom asset definitions that have financial information (it holds the date of last physical inventory) and a location."
 msgstr ""
 
-#: src/Audit.php:95 templates/audit.html.twig:123
+#: src/Audit.php:95 templates/audit.html.twig:172
 msgid "Count"
 msgstr ""
 
-#: templates/audit.html.twig:181
+#: templates/audit.html.twig:230
 msgid "Count the items of your cart? Their date of last physical inventory is set to today and their location to the one you chose."
 msgstr ""
 
-#: src/AuditView.php:59 templates/audit.html.twig:92
+#: src/AuditView.php:60 templates/audit.html.twig:141
 msgid "Counted"
 msgstr ""
 
@@ -196,20 +218,40 @@ msgstr ""
 msgid "Counted / expected"
 msgstr ""
 
-#: templates/audit.html.twig:253
+#: src/Results.php:63
+msgid "Counted as expected"
+msgstr ""
+
+#: src/Export.php:112 templates/audit.html.twig:304 templates/audit.html.twig:390
 msgid "Counted by"
 msgstr ""
 
-#: templates/audit.html.twig:252
+#: src/Export.php:112 templates/audit.html.twig:303 templates/audit.html.twig:389
 msgid "Counted in"
 msgstr ""
 
-#: templates/audit.html.twig:138
+#: templates/audit.html.twig:187
 msgid "Counted items get this location. You can change it between scans; it applies when you submit."
 msgstr ""
 
-#: templates/audit.html.twig:167
+#: src/Export.php:86 templates/audit.html.twig:216
 msgid "Current location"
+msgstr ""
+
+#: src/Export.php:113
+msgid "Date counted"
+msgstr ""
+
+#: src/Export.php:110
+msgid "Detail"
+msgstr ""
+
+#: templates/audit.html.twig:100
+msgid "Discard carts"
+msgstr ""
+
+#: templates/audit.html.twig:99
+msgid "Discard every pending cart of this audit? The scanned items in them are not counted."
 msgstr ""
 
 #: src/Profile.php:98
@@ -220,7 +262,7 @@ msgstr ""
 msgid "Exact match, only on items of the entities you are working in."
 msgstr ""
 
-#: templates/audit.html.twig:91
+#: templates/audit.html.twig:140
 msgid "Expected"
 msgstr ""
 
@@ -229,16 +271,16 @@ msgstr ""
 msgid "Expected items: %s"
 msgstr ""
 
-#: templates/audit.html.twig:79
+#: templates/audit.html.twig:128
 msgid "Expected list frozen"
 msgstr ""
 
-#: front/audit.form.php:77
+#: front/audit.form.php:83
 #, php-format
 msgid "Expected list refreshed: %1$d item(s) added, %2$d unexpected item(s) now expected."
 msgstr ""
 
-#: templates/audit.html.twig:333
+#: src/Export.php:86 src/Export.php:111 templates/audit.html.twig:302 templates/audit.html.twig:470
 msgid "Expected location"
 msgstr ""
 
@@ -258,11 +300,11 @@ msgstr ""
 msgid "Filter"
 msgstr ""
 
-#: templates/audit.html.twig:146
+#: templates/audit.html.twig:195
 msgid "Find by name or ID"
 msgstr ""
 
-#: templates/audit.html.twig:148
+#: templates/audit.html.twig:197
 msgid "For damaged or missing labels"
 msgstr ""
 
@@ -274,11 +316,11 @@ msgstr ""
 msgid "For example legacyinventoryids, from the table glpi_plugin_fields_computerlegacyinventoryids."
 msgstr ""
 
-#: src/AuditView.php:316
+#: src/AuditView.php:349
 msgid "In the trash bin"
 msgstr ""
 
-#: src/AuditView.php:58 templates/audit.html.twig:94
+#: src/AuditView.php:59 src/Results.php:60 templates/audit.html.twig:143
 msgid "In transit"
 msgstr ""
 
@@ -307,7 +349,7 @@ msgstr ""
 msgid "Item not found."
 msgstr ""
 
-#: templates/audit.html.twig:75 templates/audit_start.html.twig:58 templates/audits.html.twig:65
+#: templates/audit.html.twig:124 templates/audit_start.html.twig:58 templates/audits.html.twig:65
 msgid "Item types"
 msgstr ""
 
@@ -331,7 +373,7 @@ msgstr ""
 msgid "Manage"
 msgstr ""
 
-#: templates/audit.html.twig:119 templates/audit.html.twig:291
+#: src/Export.php:113 templates/audit.html.twig:168 templates/audit.html.twig:343 templates/audit.html.twig:428
 msgid "Manual"
 msgstr ""
 
@@ -339,7 +381,15 @@ msgstr ""
 msgid "Maximum items in one cart"
 msgstr ""
 
-#: src/AuditView.php:317
+#: src/Results.php:58
+msgid "Missing"
+msgstr ""
+
+#: src/Results.php:59
+msgid "Missing, no longer in the audit"
+msgstr ""
+
+#: src/AuditView.php:350
 msgid "Moved out of the audited entities"
 msgstr ""
 
@@ -347,7 +397,7 @@ msgstr ""
 msgid "No audit found."
 msgstr ""
 
-#: templates/audit.html.twig:215
+#: templates/audit.html.twig:285
 msgid "No expected item is in transit."
 msgstr ""
 
@@ -356,23 +406,27 @@ msgstr ""
 msgid "No item found for \"%s\". The code was recorded as unknown."
 msgstr ""
 
-#: templates/audit.html.twig:116
+#: templates/audit.html.twig:165
 msgid "No item found."
+msgstr ""
+
+#: templates/audit.html.twig:288
+msgid "No item in this group."
 msgstr ""
 
 #: templates/audit_start.html.twig:31
 msgid "No item type can be audited. Ask an administrator to configure the plugin."
 msgstr ""
 
-#: templates/audit.html.twig:127
+#: templates/audit.html.twig:176
 msgid "No location is available in the entities of this audit you work in."
 msgstr ""
 
-#: src/AuditView.php:315
+#: src/AuditView.php:348
 msgid "No longer exists"
 msgstr ""
 
-#: templates/audit.html.twig:217
+#: templates/audit.html.twig:287
 msgid "No unknown code was scanned."
 msgstr ""
 
@@ -380,21 +434,29 @@ msgstr ""
 msgid "Not on the expected list"
 msgstr ""
 
-#: templates/audit.html.twig:216
+#: src/Export.php:87
+msgid "Note"
+msgstr ""
+
+#: templates/audit.html.twig:286
 msgid "Nothing has been counted yet."
 msgstr ""
 
-#: templates/audit.html.twig:214
+#: templates/audit.html.twig:284
 msgid "Nothing remains to be counted."
 msgstr ""
 
-#: templates/audit.html.twig:359
+#: templates/audit.html.twig:496
 #, php-format
 msgid "Now: %s"
 msgstr ""
 
 #: src/Config.php:345
 msgid "One of the selected statuses does not exist."
+msgstr ""
+
+#: src/AuditManager.php:942
+msgid "Only completed audits can be reopened."
 msgstr ""
 
 #: templates/audit_start.html.twig:55
@@ -413,16 +475,24 @@ msgstr ""
 msgid "Partial view"
 msgstr ""
 
+#: templates/audit.html.twig:264
+msgid "Preview: final when the audit is completed"
+msgstr ""
+
+#: src/Export.php:112
+msgid "Previous location"
+msgstr ""
+
 #: src/Audit.php:60
 msgid "Processing"
 msgstr ""
 
-#: templates/audit.html.twig:288
+#: templates/audit.html.twig:425
 #, php-format
 msgid "Recounted elsewhere (%d)"
 msgstr ""
 
-#: templates/audit.html.twig:42
+#: templates/audit.html.twig:62
 msgid "Refresh expected list"
 msgstr ""
 
@@ -430,23 +500,39 @@ msgstr ""
 msgid "Release audits stuck in processing"
 msgstr ""
 
-#: templates/audit.html.twig:285
+#: src/Results.php:62 templates/audit.html.twig:422
 msgid "Relocated"
 msgstr ""
 
-#: src/AuditView.php:57 templates/audit.html.twig:93
+#: src/AuditView.php:58 src/Export.php:96 templates/audit.html.twig:142
 msgid "Remaining"
 msgstr ""
 
-#: templates/audit.html.twig:114
+#: templates/audit.html.twig:163
 msgid "Remove"
 msgstr ""
 
-#: templates/audit.html.twig:300
+#: templates/audit.html.twig:42
+msgid "Reopen audit"
+msgstr ""
+
+#: templates/audit.html.twig:41
+msgid "Reopen this audit? Counting becomes possible again and its results are no longer final."
+msgstr ""
+
+#: src/Export.php:114 templates/audit.html.twig:349 templates/audit.html.twig:437
 msgid "Restored"
 msgstr ""
 
-#: templates/audit.html.twig:141
+#: src/Export.php:110
+msgid "Result"
+msgstr ""
+
+#: src/AuditView.php:62 src/Export.php:145
+msgid "Results"
+msgstr ""
+
+#: templates/audit.html.twig:190
 msgid "Scan"
 msgstr ""
 
@@ -454,7 +540,7 @@ msgstr ""
 msgid "Scan and submit items in open audits; un-count my own lines"
 msgstr ""
 
-#: templates/audit.html.twig:143
+#: templates/audit.html.twig:192
 msgid "Scan or type a serial or inventory number, then Enter"
 msgstr ""
 
@@ -462,7 +548,7 @@ msgstr ""
 msgid "Scan or type an identifier."
 msgstr ""
 
-#: templates/audit.html.twig:227
+#: src/Export.php:139 templates/audit.html.twig:364
 msgid "Scanned by"
 msgstr ""
 
@@ -474,17 +560,27 @@ msgstr ""
 msgid "See audits of my entities, their progress and results, and download them"
 msgstr ""
 
-#: templates/audit.html.twig:115
+#: templates/audit.html.twig:164
 #, php-format
 msgid "Several items match %s. Choose one:"
 msgstr ""
 
-#: templates/audit.html.twig:336
+#: templates/audit.html.twig:473
 msgid "Shipment"
+msgstr ""
+
+#: templates/audit.html.twig:340
+#, php-format
+msgid "Shipment %s"
 msgstr ""
 
 #: templates/config.html.twig:61
 msgid "Skipped for item types that do not have this container."
+msgstr ""
+
+#: src/AuditManager.php:858
+#, php-format
+msgid "Some carts are not submitted yet: %s. Ask these users to submit them, or discard them (Manage right)."
 msgstr ""
 
 #: templates/audit.html.twig:20
@@ -495,7 +591,7 @@ msgstr ""
 msgid "Start"
 msgstr ""
 
-#: front/audit.form.php:178 templates/audits.html.twig:21
+#: front/audit.form.php:220 templates/audits.html.twig:21
 msgid "Start an audit"
 msgstr ""
 
@@ -511,7 +607,7 @@ msgstr ""
 msgid "Started"
 msgstr ""
 
-#: templates/audit.html.twig:77 templates/audits.html.twig:67
+#: templates/audit.html.twig:126 templates/audits.html.twig:67
 msgid "Started by"
 msgstr ""
 
@@ -519,30 +615,50 @@ msgstr ""
 msgid "Statuses left out of the expected list"
 msgstr ""
 
-#: templates/audit.html.twig:182
+#: templates/audit.html.twig:231
 msgid "Submit cart"
 msgstr ""
 
-#: src/AuditManager.php:727
+#: src/AuditManager.php:730
 msgid "The audit could not be cancelled. The error was logged; restored lines stay restored, cancel again to finish."
+msgstr ""
+
+#: src/AuditManager.php:896
+msgid "The audit could not be completed. The error was logged."
+msgstr ""
+
+#: src/AuditManager.php:960
+msgid "The audit could not be reopened. The error was logged."
 msgstr ""
 
 #: src/AuditManager.php:279
 msgid "The audit could not be started. The error was logged."
 msgstr ""
 
-#: front/audit.form.php:152
+#: front/audit.form.php:158
 #, php-format
 msgid "The audit was cancelled: %1$d line(s) restored, %2$d left as they were because they changed since the count."
 msgstr ""
 
-#: front/audit.form.php:59
+#: front/audit.form.php:189
+msgid "The audit was completed. Its results are final."
+msgstr ""
+
+#: front/audit.form.php:201
+msgid "The audit was reopened."
+msgstr ""
+
+#: front/audit.form.php:65
 msgid "The audit was started and its expected list frozen."
 msgstr ""
 
 #: src/Config.php:359
 #, php-format
 msgid "The cart size must be between %1$d and %2$d items."
+msgstr ""
+
+#: src/AuditManager.php:816
+msgid "The carts could not be discarded. The error was logged."
 msgstr ""
 
 #: src/CountManager.php:636
@@ -557,7 +673,7 @@ msgstr ""
 msgid "The line could not be un-counted. The error was logged."
 msgstr ""
 
-#: front/audit.form.php:131
+#: front/audit.form.php:137
 msgid "The line was un-counted."
 msgstr ""
 
@@ -570,7 +686,7 @@ msgstr ""
 msgid "The preview is not available."
 msgstr ""
 
-#: templates/audit.html.twig:118
+#: templates/audit.html.twig:167
 msgid "The server did not answer. Try again."
 msgstr ""
 
@@ -579,7 +695,7 @@ msgstr ""
 msgid "These item types cannot be audited: %s"
 msgstr ""
 
-#: src/AuditManager.php:466 src/AuditManager.php:636 src/CountManager.php:56 src/CountManager.php:562 src/CountManager.php:754 src/CountManager.php:761
+#: src/AuditManager.php:466 src/AuditManager.php:636 src/AuditManager.php:798 src/AuditManager.php:844 src/CountManager.php:56 src/CountManager.php:562 src/CountManager.php:754 src/CountManager.php:761
 msgid "This audit is not open."
 msgstr ""
 
@@ -599,28 +715,32 @@ msgstr ""
 msgid "This line can not be un-counted."
 msgstr ""
 
-#: templates/audit.html.twig:310 templates/audit.html.twig:312
+#: templates/audit.html.twig:447 templates/audit.html.twig:449
 msgid "Un-count"
 msgstr ""
 
-#: templates/audit.html.twig:311
+#: templates/audit.html.twig:448
 msgid "Un-count this item? Its inventory date and location are put back as they were before the count (unless they changed since)."
 msgstr ""
 
-#: templates/audit.html.twig:95 templates/audit.html.twig:282
+#: src/Results.php:61 templates/audit.html.twig:144 templates/audit.html.twig:419
 msgid "Unexpected"
 msgstr ""
 
-#: src/AuditView.php:60 templates/audit.html.twig:96
+#: src/AuditView.php:61 src/Export.php:146 templates/audit.html.twig:145
 msgid "Unknown codes"
 msgstr ""
 
-#: templates/audit.html.twig:275
+#: src/Export.php:113
+msgid "Warnings"
+msgstr ""
+
+#: templates/audit.html.twig:327 templates/audit.html.twig:412
 #, php-format
 msgid "Was: %s"
 msgstr ""
 
-#: templates/audit.html.twig:131
+#: templates/audit.html.twig:180
 msgid "Where are you counting?"
 msgstr ""
 
@@ -628,12 +748,24 @@ msgstr ""
 msgid "You are not allowed to cancel this audit."
 msgstr ""
 
+#: src/AuditManager.php:833
+msgid "You are not allowed to complete this audit."
+msgstr ""
+
 #: src/CountManager.php:53
 msgid "You are not allowed to count in this audit."
 msgstr ""
 
+#: src/AuditManager.php:791
+msgid "You are not allowed to discard carts of this audit."
+msgstr ""
+
 #: src/AuditManager.php:456
 msgid "You are not allowed to refresh this audit."
+msgstr ""
+
+#: src/AuditManager.php:917
+msgid "You are not allowed to reopen this audit."
 msgstr ""
 
 #: src/AuditManager.php:182
@@ -648,7 +780,7 @@ msgstr ""
 msgid "You are not working in any entity your profile covers."
 msgstr ""
 
-#: templates/audit.html.twig:113
+#: templates/audit.html.twig:162
 msgid "Your cart is empty. Scan items to add them."
 msgstr ""
 
@@ -657,6 +789,6 @@ msgstr ""
 msgid "Your cart is full (%d items). Submit it before scanning more."
 msgstr ""
 
-#: templates/audit.html.twig:69 templates/audits.html.twig:80
+#: templates/audit.html.twig:118 templates/audits.html.twig:80
 msgid "and sub-entities"
 msgstr ""

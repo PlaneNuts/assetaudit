@@ -14,6 +14,10 @@
  *   POST submit=1, id=N     submit the user's cart (Count, audit open)
  *   POST uncount=1, id=N, lines_id=L   un-count a line (own with Count, any with Manage)
  *   POST cancel=1, id=N     cancel the audit and restore what it wrote (starter or Manage)
+ *   POST complete=1, id=N   complete the audit (starter or Manage; no pending carts)
+ *   POST discard_carts=1, id=N   discard every pending cart (Manage)
+ *   POST reopen=1, id=N     reopen a completed audit (Manage)
+ *   GET  ?id=N&view=results&group=G&start=K   results and variances
  *
  * GLPI 11: served through the Symfony router; the firewall requires an authenticated session
  * and CheckCsrfListener checks the CSRF token of every POST.
@@ -27,6 +31,8 @@ use GlpiPlugin\Assetaudit\AuditException;
 use GlpiPlugin\Assetaudit\AuditManager;
 use GlpiPlugin\Assetaudit\AuditView;
 use GlpiPlugin\Assetaudit\CountManager;
+use GlpiPlugin\Assetaudit\Export;
+use GlpiPlugin\Assetaudit\Results;
 use GlpiPlugin\Assetaudit\Menu;
 use GlpiPlugin\Assetaudit\TransitInfo;
 
@@ -166,6 +172,42 @@ if (isset($_POST['cancel'])) {
     return;
 }
 
+// ---- Complete, discard carts, reopen ----------------------------------------------------
+foreach (['complete', 'discard_carts', 'reopen'] as $action) {
+    if (!isset($_POST[$action])) {
+        continue;
+    }
+    $audit = $load_audit((int) ($_POST['id'] ?? 0));
+    if (!AuditManager::canClose($audit) || ($action !== 'complete' && !Audit::canManage())) {
+        throw new AccessDeniedHttpException();
+    }
+    $view_after = null;
+    try {
+        switch ($action) {
+            case 'complete':
+                AuditManager::complete($audit);
+                Session::addMessageAfterRedirect(__s('The audit was completed. Its results are final.', 'assetaudit'));
+                $view_after = AuditView::VIEW_RESULTS;
+                break;
+            case 'discard_carts':
+                $count = AuditManager::discardCarts($audit);
+                Session::addMessageAfterRedirect(htmlescape(sprintf(
+                    __('%d item(s) in pending carts were discarded.', 'assetaudit'),
+                    $count
+                )));
+                break;
+            case 'reopen':
+                AuditManager::reopen($audit);
+                Session::addMessageAfterRedirect(__s('The audit was reopened.', 'assetaudit'));
+                break;
+        }
+    } catch (AuditException $e) {
+        Session::addMessageAfterRedirect(htmlescape($e->getMessage()), false, ERROR);
+    }
+    Html::redirect(Audit::getFormURLWithID((int) $audit->getID()) . ($view_after !== null ? '&view=' . $view_after : ''));
+    return;
+}
+
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
     throw new \Glpi\Exception\Http\BadRequestHttpException();
 }
@@ -191,49 +233,116 @@ if (!isset($_GET['id'])) {
 }
 
 // ---- Audit page -----------------------------------------------------------------------
-$audit = $load_audit((int) $_GET['id']);
-$view  = (string) ($_GET['view'] ?? AuditView::VIEW_REMAINING);
-if (!isset(AuditView::getViewChoices()[$view])) {
-    $view = AuditView::VIEW_REMAINING;
+$audit      = $load_audit((int) $_GET['id']);
+$audits_id  = (int) $audit->getID();
+$results    = new Results($audit);
+$frozen     = $results->isFrozen();
+$is_open    = $audit->fields['status'] === Audit::STATUS_OPEN;
+$interrupted = $is_open && AuditManager::hasInterruptedCancel($audits_id);
+$can_close  = AuditManager::canClose($audit);
+$can_count  = $is_open && Audit::canCount() && !$interrupted;
+$can_results = $frozen || Audit::canManage();
+
+// Tabs: an open audit lists what remains; a closed one shows its results.
+$views = AuditView::getViewChoices();
+if ($frozen) {
+    unset($views[AuditView::VIEW_REMAINING], $views[AuditView::VIEW_TRANSIT]);
+} elseif (!$can_results) {
+    unset($views[AuditView::VIEW_RESULTS]);
+}
+if (!TransitInfo::isAvailable()) {
+    unset($views[AuditView::VIEW_TRANSIT]);
+}
+$view = (string) ($_GET['view'] ?? ($frozen ? AuditView::VIEW_RESULTS : AuditView::VIEW_REMAINING));
+if (!isset($views[$view])) {
+    $view = array_key_first($views);
 }
 
 $audit_view = new AuditView($audit);
-$page       = $audit_view->getPage($view, (int) ($_GET['start'] ?? 0));
-$base_url   = Audit::getFormURLWithID((int) $audit->getID());
+$base_url   = Audit::getFormURLWithID($audits_id);
 $url        = static fn(array $params): string => $base_url . '&' . http_build_query($params);
+$start      = max(0, (int) ($_GET['start'] ?? 0));
+
+$summary = [];
+$group   = '';
+if ($view === AuditView::VIEW_RESULTS) {
+    $summary = $results->getSummary();
+    $group   = (string) ($_GET['group'] ?? '');
+    if (!isset(Results::getGroupLabels()[$group])) {
+        // First group with lines, missing items first.
+        $group = Results::MISSING;
+        foreach ($summary as $key => $count) {
+            if ($count > 0) {
+                $group = $key;
+                break;
+            }
+        }
+    }
+    $data  = $results->getGroupLines($group, $start, AuditView::PAGE_SIZE);
+    $total = $data['total'];
+    $start = $start >= $total ? 0 : $start;
+    $page  = [
+        'rows'  => $audit_view->describeLines($data['lines'], false),
+        'total' => $total,
+        'start' => $start,
+        'limit' => AuditView::PAGE_SIZE,
+    ];
+} else {
+    $page = $audit_view->getPage($view, $start);
+}
 
 $start = $page['start'];
 $limit = $page['limit'];
 $total = $page['total'];
-$is_open   = $audit->fields['status'] === Audit::STATUS_OPEN;
-$can_count = $is_open && Audit::canCount() && !AuditManager::hasInterruptedCancel((int) $audit->getID());
+$paging = ['view' => $view] + ($group !== '' ? ['group' => $group] : []);
+
+$downloads = [];
+foreach ([Export::WHAT_REMAINING, Export::WHAT_RESULTS] as $what) {
+    if (Export::canExport($audit, $what) && !($what === Export::WHAT_REMAINING && $frozen)) {
+        foreach ([Export::FORMAT_CSV, Export::FORMAT_XLSX] as $format) {
+            $downloads[$what][$format] = Export::getUrl($audits_id, $what, $format);
+        }
+    }
+}
 
 Html::header((string) $audit->fields['name'], '', 'tools', Menu::class);
 TemplateRenderer::getInstance()->display('@assetaudit/audit.html.twig', [
-    'audit'        => $audit_view->getHeader(),
-    'counters'     => $audit_view->getCounters(),
-    'view'         => $view,
-    'views'        => AuditView::getViewChoices(),
-    'view_urls'    => array_combine(
-        array_keys(AuditView::getViewChoices()),
-        array_map(static fn(string $key) => $url(['view' => $key]), array_keys(AuditView::getViewChoices()))
+    'audit'          => $audit_view->getHeader(),
+    'counters'       => $audit_view->getCounters(),
+    'view'           => $view,
+    'views'          => $views,
+    'view_urls'      => array_combine(
+        array_keys($views),
+        array_map(static fn(string $key) => $url(['view' => $key]), array_keys($views))
     ),
-    'transit_available' => TransitInfo::isAvailable(),
-    'rows'         => $page['rows'],
-    'drift_labels' => AuditView::getDriftLabels(),
-    'total'        => $total,
-    'first'        => $total > 0 ? $start + 1 : 0,
-    'last'         => min($start + $limit, $total),
-    'prev_url'     => $start > 0 ? $url(['view' => $view, 'start' => max(0, $start - $limit)]) : '',
-    'next_url'     => $start + $limit < $total ? $url(['view' => $view, 'start' => $start + $limit]) : '',
-    'form_url'     => Audit::getFormURL(),
-    'list_url'     => Audit::getSearchURL(),
-    'can_refresh'  => $is_open && (Audit::canStart() || Audit::canManage()),
-    'can_count'    => $can_count,
-    'can_cancel'   => $is_open && AuditManager::canClose($audit),
-    'interrupted'  => $is_open && AuditManager::hasInterruptedCancel((int) $audit->getID()),
-    'locations'    => $can_count ? CountManager::getLocationChoices($audit) : [],
-    'cart_url'     => $CFG_GLPI['root_doc'] . '/plugins/assetaudit/ajax/cart.php',
+    'rows'           => $page['rows'],
+    'drift_labels'   => AuditView::getDriftLabels(),
+    'total'          => $total,
+    'first'          => $total > 0 ? $start + 1 : 0,
+    'last'           => min($start + $limit, $total),
+    'prev_url'       => $start > 0 ? $url($paging + ['start' => max(0, $start - $limit)]) : '',
+    'next_url'       => $start + $limit < $total ? $url($paging + ['start' => $start + $limit]) : '',
+    'form_url'       => Audit::getFormURL(),
+    'list_url'       => Audit::getSearchURL(),
+    'can_refresh'    => $is_open && !$interrupted && (Audit::canStart() || Audit::canManage()),
+    'can_count'      => $can_count,
+    'can_cancel'     => $is_open && $can_close,
+    'can_complete'   => $is_open && $can_close && !$interrupted,
+    'can_reopen'     => $audit->fields['status'] === Audit::STATUS_COMPLETED && $can_close && Audit::canManage(),
+    'can_discard'    => $is_open && $can_close && Audit::canManage(),
+    'pending_carts'  => $is_open && $can_close ? AuditManager::getPendingCarts($audits_id) : [],
+    'interrupted'    => $interrupted,
+    'frozen'         => $frozen,
+    'locations'      => $can_count ? CountManager::getLocationChoices($audit) : [],
+    'cart_url'       => $CFG_GLPI['root_doc'] . '/plugins/assetaudit/ajax/cart.php',
     'warning_labels' => CountManager::getWarningLabels(),
+    'summary'        => $summary,
+    'group'          => $group,
+    'group_labels'   => Results::getGroupLabels(),
+    'group_urls'     => array_map(
+        static fn(string $key) => $url(['view' => AuditView::VIEW_RESULTS, 'group' => $key]),
+        array_combine(array_keys(Results::getGroupLabels()), array_keys(Results::getGroupLabels()))
+    ),
+    'downloads'      => $downloads,
 ]);
 Html::footer();

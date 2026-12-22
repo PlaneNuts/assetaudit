@@ -1,6 +1,20 @@
 # Changelog
 
-## 0.4.0 (unreleased): P3 undo
+## 0.5.0 (unreleased): P4 completion, results and downloads
+
+- **Complete audit** (the starter with Start, or Manage, covering all the audit's entities). Refused
+  while carts are not submitted: the page lists whose carts are pending, and Manage can **discard
+  carts**. Completing freezes each line's result, so the results never change afterwards.
+- **Results** tab: summary and variance groups (missing; missing and no longer in the audit, with
+  the reason; in transit; unexpected; relocated; counted as expected). Shown for completed and
+  cancelled audits, and as a live preview for Manage while an audit is open.
+- **Reopen audit** (Manage): a completed audit becomes open again (for example to count a missed
+  room), unless another open audit now covers the same entities and item types.
+- **Downloads**, CSV (comma-separated, UTF-8) and XLSX: the remaining list (open audits) and the
+  full results with the unknown codes. Only the lines you can see; protected against spreadsheet
+  formula injection.
+
+## 0.4.0 (unreleased): P3 undo (tested)
 
 - **Un-count** a line from the *Counted* tab: your own lines with Count, any line with Manage.
   The item's date of last physical inventory and location are put back as they were before the

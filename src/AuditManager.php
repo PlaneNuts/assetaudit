@@ -21,7 +21,7 @@ use Toolbox;
 
 /**
  * Audit lifecycle (SPEC.md §7): start with the snapshot of expected items, refresh, cancel
- * (with restore). Complete and reopen come with P4.
+ * (with restore), complete, reopen.
  *
  * Every public method re-checks rights and scope itself: callers (front/ajax scripts) are not
  * trusted to have done it.
@@ -692,6 +692,9 @@ final class AuditManager
                 }
             } while (count($lines) === 200);
 
+            // The record of the cancelled audit: each line's result at this moment.
+            Results::freeze($audits_id);
+
             $DB->beginTransaction();
             $in_tx = true;
             $carts = new QuerySubQuery([
@@ -732,6 +735,230 @@ final class AuditManager
         }
 
         return $result;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Complete, reopen                                                    */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * Carts with items not submitted yet.
+     *
+     * @return array<int, array{user: string, items: int}>
+     */
+    public static function getPendingCarts(int $audits_id): array
+    {
+        /** @var \DBmysql $DB */
+        global $DB;
+
+        $pending = [];
+        foreach (
+            $DB->request([
+                'SELECT'     => [
+                    Install::TABLE_CARTS . '.users_id',
+                    QueryFunction::count(Install::TABLE_CARTITEMS . '.id', alias: 'items'),
+                ],
+                'FROM'       => Install::TABLE_CARTS,
+                'INNER JOIN' => [
+                    Install::TABLE_CARTITEMS => [
+                        'ON' => [
+                            Install::TABLE_CARTITEMS => 'plugin_assetaudit_carts_id',
+                            Install::TABLE_CARTS     => 'id',
+                        ],
+                    ],
+                ],
+                'WHERE'      => [Install::TABLE_CARTS . '.plugin_assetaudit_audits_id' => $audits_id],
+                'GROUPBY'    => [Install::TABLE_CARTS . '.users_id'],
+            ]) as $row
+        ) {
+            $pending[] = ['user' => getUserName((int) $row['users_id']), 'items' => (int) $row['items']];
+        }
+        return $pending;
+    }
+
+    /**
+     * Manage: throw away every pending cart of an open audit (SPEC §7 "Complete").
+     *
+     * @return int number of cart rows discarded
+     * @throws AuditException
+     */
+    public static function discardCarts(Audit $audit): int
+    {
+        /** @var \DBmysql $DB */
+        global $DB;
+
+        if (!Audit::canManage() || !self::canClose($audit)) {
+            throw new AuditException(__('You are not allowed to discard carts of this audit.', 'assetaudit'));
+        }
+        $audits_id = (int) $audit->getID();
+
+        $DB->beginTransaction();
+        try {
+            if (!self::guardOpen($audits_id)) {
+                throw new AuditException(__('This audit is not open.', 'assetaudit'));
+            }
+            $carts = new QuerySubQuery([
+                'SELECT' => 'id',
+                'FROM'   => Install::TABLE_CARTS,
+                'WHERE'  => ['plugin_assetaudit_audits_id' => $audits_id],
+            ]);
+            $pending = self::getPendingCarts($audits_id);
+            $DB->delete(Install::TABLE_CARTITEMS, ['plugin_assetaudit_carts_id' => $carts]);
+            $discarded = $DB->affectedRows();
+            EventLog::add($audits_id, EventLog::DISCARD_CARTS, ['carts' => $pending, 'items' => $discarded]);
+            $DB->commit();
+        } catch (AuditException $e) {
+            $DB->rollBack();
+            throw $e;
+        } catch (Throwable $e) {
+            $DB->rollBack();
+            Toolbox::logInFile('assetaudit', sprintf("[discard carts audit %d] %s\n", $audits_id, $e->getMessage()));
+            throw new AuditException(__('The carts could not be discarded. The error was logged.', 'assetaudit'));
+        }
+        return $discarded;
+    }
+
+    /**
+     * Complete an open audit (SPEC §7 "Complete"): refused while carts are pending; freezes each
+     * line's result, drops the overlap guard. The audit becomes read-only.
+     *
+     * @throws AuditException
+     */
+    public static function complete(Audit $audit): void
+    {
+        /** @var \DBmysql $DB */
+        global $DB;
+
+        if (!self::canClose($audit)) {
+            throw new AuditException(__('You are not allowed to complete this audit.', 'assetaudit'));
+        }
+        $audits_id = (int) $audit->getID();
+        if (self::hasInterruptedCancel($audits_id)) {
+            throw new AuditException(__('A cancellation of this audit was interrupted. Cancel it again to finish.', 'assetaudit'));
+        }
+
+        ignore_user_abort(true);
+        @set_time_limit(0);
+
+        if (!self::claim($audits_id, [Audit::STATUS_OPEN])) {
+            throw new AuditException(__('This audit is not open.', 'assetaudit'));
+        }
+
+        $done  = false;
+        $in_tx = false;
+        try {
+            // Checked under the claim: no scan can be submitted any more, so the answer holds.
+            $pending = self::getPendingCarts($audits_id);
+            if ($pending !== []) {
+                $names = array_map(
+                    static fn(array $cart) => sprintf('%s (%d)', $cart['user'], $cart['items']),
+                    $pending
+                );
+                throw new AuditException(sprintf(
+                    __('Some carts are not submitted yet: %s. Ask these users to submit them, or discard them (Manage right).', 'assetaudit'),
+                    implode(', ', $names)
+                ));
+            }
+
+            Results::freeze($audits_id);
+
+            $DB->beginTransaction();
+            $in_tx = true;
+            $DB->delete(Install::TABLE_CARTS, ['plugin_assetaudit_audits_id' => $audits_id]);
+            $DB->delete(Install::TABLE_ACTIVESCOPES, ['plugin_assetaudit_audits_id' => $audits_id]);
+            $DB->update(
+                Install::TABLE_AUDITS,
+                [
+                    'status'             => Audit::STATUS_COMPLETED,
+                    'claim_status'       => null,
+                    'date_claim'         => null,
+                    'date_completed'     => $_SESSION['glpi_currenttime'],
+                    'users_id_completed' => (int) Session::getLoginUserID(),
+                    'date_mod'           => $_SESSION['glpi_currenttime'],
+                    'revision'           => new QueryExpression(\DBmysql::quoteName('revision') . ' + 1'),
+                ],
+                ['id' => $audits_id, 'status' => Audit::STATUS_BUSY]
+            );
+            EventLog::add($audits_id, EventLog::COMPLETE);
+            $DB->commit();
+            $in_tx = false;
+            $done  = true;
+        } catch (AuditException $e) {
+            if ($in_tx) {
+                $DB->rollBack();
+            }
+            throw $e;
+        } catch (Throwable $e) {
+            if ($in_tx) {
+                $DB->rollBack();
+            }
+            Toolbox::logInFile('assetaudit', sprintf("[complete audit %d] %s\n", $audits_id, $e->getMessage()));
+            throw new AuditException(__('The audit could not be completed. The error was logged.', 'assetaudit'));
+        } finally {
+            if (!$done) {
+                Results::clear($audits_id);
+                self::releaseClaim($audits_id);
+            }
+        }
+    }
+
+    /**
+     * Manage: reopen a completed audit (SPEC §7 "Reopen"), e.g. to count a missed room. The
+     * overlap guard is taken again, so it fails if another open audit now covers the same scope.
+     *
+     * @throws AuditException
+     */
+    public static function reopen(Audit $audit): void
+    {
+        /** @var \DBmysql $DB */
+        global $DB;
+
+        if (!Audit::canManage() || !self::canClose($audit)) {
+            throw new AuditException(__('You are not allowed to reopen this audit.', 'assetaudit'));
+        }
+        $audits_id = (int) $audit->getID();
+        $entities  = self::getAuditEntities($audits_id);
+        $itemtypes = self::getAuditItemtypes($audits_id);
+
+        $conflict = self::findOverlap($audits_id, $entities, $itemtypes);
+        if ($conflict !== null) {
+            throw new AuditException($conflict);
+        }
+
+        $DB->beginTransaction();
+        try {
+            $DB->update(
+                Install::TABLE_AUDITS,
+                [
+                    'status'             => Audit::STATUS_OPEN,
+                    'date_completed'     => null,
+                    'users_id_completed' => 0,
+                    'date_mod'           => $_SESSION['glpi_currenttime'],
+                    'revision'           => new QueryExpression(\DBmysql::quoteName('revision') . ' + 1'),
+                ],
+                ['id' => $audits_id, 'status' => Audit::STATUS_COMPLETED]
+            );
+            if ($DB->affectedRows() !== 1) {
+                throw new AuditException(__('Only completed audits can be reopened.', 'assetaudit'));
+            }
+            self::insertActiveScopes($audits_id, $entities, $itemtypes);
+            Results::clear($audits_id);
+            EventLog::add($audits_id, EventLog::REOPEN);
+            $DB->commit();
+        } catch (AuditException $e) {
+            $DB->rollBack();
+            throw $e;
+        } catch (Throwable $e) {
+            $DB->rollBack();
+            if (self::isDuplicateKey($e)) {
+                throw new AuditException(
+                    self::findOverlap($audits_id, $entities, $itemtypes)
+                        ?? __('Another open audit already covers some of these entities and item types.', 'assetaudit')
+                );
+            }
+            Toolbox::logInFile('assetaudit', sprintf("[reopen audit %d] %s\n", $audits_id, $e->getMessage()));
+            throw new AuditException(__('The audit could not be reopened. The error was logged.', 'assetaudit'));
+        }
     }
 
     /* ------------------------------------------------------------------ */

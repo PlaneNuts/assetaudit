@@ -23,6 +23,7 @@ final class EventLog
     public const CANCEL          = 'cancel';
     public const REOPEN          = 'reopen';
     public const RESTORE_SKIPPED = 'restore_skipped';
+    public const DISCARD_CARTS   = 'discard_carts';
 
     /**
      * @param array<string, mixed> $details

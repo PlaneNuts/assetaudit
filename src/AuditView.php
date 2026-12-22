@@ -28,6 +28,7 @@ final class AuditView
     public const VIEW_TRANSIT   = 'transit';
     public const VIEW_COUNTED   = 'counted';
     public const VIEW_UNKNOWN   = 'unknown';
+    public const VIEW_RESULTS   = 'results';
 
     public const DRIFT_PURGED  = 'purged';
     public const DRIFT_DELETED = 'deleted';
@@ -58,6 +59,7 @@ final class AuditView
             self::VIEW_TRANSIT   => __('In transit', 'assetaudit'),
             self::VIEW_COUNTED   => __('Counted', 'assetaudit'),
             self::VIEW_UNKNOWN   => __('Unknown codes', 'assetaudit'),
+            self::VIEW_RESULTS   => __('Results', 'assetaudit'),
         ];
     }
 
@@ -200,13 +202,41 @@ final class AuditView
     }
 
     /**
+     * Every remaining line (expected, not counted, not in transit), for the download.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function getAllRemainingRows(): array
+    {
+        /** @var \DBmysql $DB */
+        global $DB;
+
+        $lines    = Install::TABLE_LINES;
+        $criteria = [
+            'SELECT' => ["$lines.*"],
+            'FROM'   => $lines,
+            'WHERE'  => $this->getLineCriteria() + ["$lines.is_expected" => 1, "$lines.is_counted" => 0]
+                + TransitInfo::getInTransitCriteria(false),
+            'ORDER'  => ["$lines.itemtype", "$lines.snap_name", "$lines.items_id"],
+        ];
+        if (TransitInfo::isAvailable()) {
+            $criteria['LEFT JOIN'] = TransitInfo::getLinesJoin();
+        }
+        $rows = [];
+        foreach (array_chunk(iterator_to_array($DB->request($criteria), false), 1000) as $chunk) {
+            array_push($rows, ...$this->describeLines($chunk, false));
+        }
+        return $rows;
+    }
+
+    /**
      * Rows for display: the item's current data when it still exists in the user's scope,
      * otherwise the snapshot (never data the user could not see when the audit was frozen).
      *
      * @param array<int, array<string, mixed>> $lines
      * @return array<int, array<string, mixed>>
      */
-    private function describeLines(array $lines, bool $with_transit): array
+    public function describeLines(array $lines, bool $with_transit): array
     {
         /** @var \DBmysql $DB */
         global $DB;
@@ -280,10 +310,10 @@ final class AuditView
                     : '',
                 'serial'            => (string) ($data['serial'] ?? ''),
                 'otherserial'       => (string) ($data['otherserial'] ?? ''),
-                'user'              => $users_id > 0 ? getUserName($users_id) : (string) ($data['contact'] ?? ''),
+                'user'              => $users_id > 0 ? self::getUserLabel($users_id) : (string) ($data['contact'] ?? ''),
                 'expected_location' => self::getLocationName((int) $line['snap_locations_id']),
                 'current_location'  => $live ? self::getLocationName((int) ($data['locations_id'] ?? 0)) : '',
-                'entity'            => Dropdown::getDropdownName('glpi_entities', (int) ($data['entities_id'] ?? 0)),
+                'entity'            => self::getEntityName((int) ($data['entities_id'] ?? 0)),
                 'drift'             => $drift,
                 'transit'           => $with_transit ? ($transit[$itemtype][$id] ?? (string) ($line['in_transit'] ?? '')) : '',
                 // Count data (Counted view).
@@ -293,7 +323,7 @@ final class AuditView
                 'restored'          => $line['date_restored'] !== null,
                 'is_expected'       => (int) $line['is_expected'] === 1,
                 'counted_location'  => self::getLocationName((int) $line['locations_id_counted']),
-                'counter'           => (int) $line['users_id_counter'] > 0 ? getUserName((int) $line['users_id_counter']) : '',
+                'counter'           => (int) $line['users_id_counter'] > 0 ? self::getUserLabel((int) $line['users_id_counter']) : '',
                 'date_counted'      => (string) ($line['date_counted'] ?? ''),
                 'method'            => (string) ($line['method'] ?? ''),
                 'moved_count'       => (int) $line['moved_count'],
@@ -301,6 +331,9 @@ final class AuditView
                 'prev_location'     => self::getLocationName((int) $line['prev_locations_id']),
                 'counted_in_transit' => (string) ($line['in_transit'] ?? ''),
                 'warnings'          => self::decodeWarnings($line['warnings'] ?? null),
+                // Results view and exports.
+                'result'            => (string) ($line['result'] ?? ''),
+                'result_detail'     => (string) ($line['result_detail'] ?? ''),
             ];
         }
         return $rows;
@@ -332,7 +365,17 @@ final class AuditView
      *
      * @return array{rows: array<int, array<string, mixed>>, total: int, start: int, limit: int}
      */
-    private function getUnknownPage(int $start): array
+    /**
+     * Every unknown code, for the download.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function getAllUnknownRows(): array
+    {
+        return $this->getUnknownPage(0, PHP_INT_MAX)['rows'];
+    }
+
+    private function getUnknownPage(int $start, int $limit = self::PAGE_SIZE): array
     {
         /** @var \DBmysql $DB */
         global $DB;
@@ -347,7 +390,7 @@ final class AuditView
                 'WHERE' => $where,
                 'ORDER' => ['date_creation DESC', 'id DESC'],
                 'START' => $start,
-                'LIMIT' => self::PAGE_SIZE,
+                'LIMIT' => $limit,
             ]) as $row
         ) {
             $rows[] = [
@@ -360,9 +403,25 @@ final class AuditView
         return ['rows' => $rows, 'total' => $total, 'start' => $start, 'limit' => self::PAGE_SIZE];
     }
 
+    /** @var array<string, array<int, string>> per-request name caches (exports describe thousands of rows) */
+    private static array $names = [];
+
     private static function getLocationName(int $locations_id): string
     {
-        return $locations_id > 0 ? Dropdown::getDropdownName('glpi_locations', $locations_id) : '';
+        if ($locations_id <= 0) {
+            return '';
+        }
+        return self::$names['location'][$locations_id] ??= Dropdown::getDropdownName('glpi_locations', $locations_id);
+    }
+
+    private static function getEntityName(int $entities_id): string
+    {
+        return self::$names['entity'][$entities_id] ??= Dropdown::getDropdownName('glpi_entities', $entities_id);
+    }
+
+    private static function getUserLabel(int $users_id): string
+    {
+        return self::$names['user'][$users_id] ??= getUserName($users_id);
     }
 
     /**
@@ -388,6 +447,8 @@ final class AuditView
             'date_snapshot'       => (string) ($fields['date_snapshot'] ?? ''),
             'partial'             => $this->isPartial(),
             'date_cancelled'      => (string) ($fields['date_cancelled'] ?? ''),
+            'date_completed'      => (string) ($fields['date_completed'] ?? ''),
+            'completer'           => (int) $fields['users_id_completed'] > 0 ? getUserName((int) $fields['users_id_completed']) : '',
             'canceller'           => (int) $fields['users_id_cancelled'] > 0 ? getUserName((int) $fields['users_id_cancelled']) : '',
         ];
     }
