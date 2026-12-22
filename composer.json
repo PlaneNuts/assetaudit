@@ -1,0 +1,20 @@
+{
+    "name": "glpi-plugin/assetaudit",
+    "description": "GLPI plugin: physical inventory audits with scanning, inventory date and location updates, and variances",
+    "type": "glpi-plugin",
+    "license": "GPL-3.0-or-later",
+    "require": {
+        "php": ">=8.2"
+    },
+    "require-dev": {
+        "phpstan/phpstan": "^2.0",
+        "phpunit/phpunit": "^11.0"
+    },
+    "config": {
+        "optimize-autoloader": true,
+        "platform": {
+            "php": "8.2.0"
+        },
+        "sort-packages": true
+    }
+}

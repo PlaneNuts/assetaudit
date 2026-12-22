@@ -1,3 +1,6 @@
+vendor/
+composer.lock
+.phpunit.cache/
 SPEC.md
 CLAUDE.md
 PLUGIN-LESSONS.md

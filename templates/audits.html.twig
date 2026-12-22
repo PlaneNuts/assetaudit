@@ -1,0 +1,103 @@
+{#
+ # assetaudit plugin for GLPI: audit list (SPEC.md §9.1)
+ # GET form only (no state change). Every value is whitelisted in AuditList::readFilters().
+ #}
+{% set status_class = {
+    'open': 'bg-blue-lt',
+    'busy': 'bg-yellow-lt',
+    'completed': 'bg-green-lt',
+    'cancelled': 'bg-secondary-lt',
+} %}
+
+<div class="container-fluid">
+    <div class="card mb-3">
+        <div class="card-header">
+            <h3 class="card-title"><i class="ti ti-clipboard-check me-2"></i>{{ title }}</h3>
+            {% if config_url is not empty %}
+                <div class="card-actions">
+                    <a href="{{ config_url }}" class="btn btn-sm btn-outline-secondary">
+                        <i class="ti ti-settings"></i>
+                        <span>{{ __('Configuration') }}</span>
+                    </a>
+                </div>
+            {% endif %}
+        </div>
+        <div class="card-body">
+            <form method="get" action="{{ action_url }}" class="row g-2 align-items-end">
+                <div class="col-sm-6 col-lg-3">
+                    <label class="form-label" for="filter_status">{{ __('Status') }}</label>
+                    <select class="form-select" id="filter_status" name="status">
+                        {% for key, label in statuses %}
+                            <option value="{{ key }}" {{ filters.status == key ? 'selected' : '' }}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-auto">
+                    <button type="submit" class="btn btn-secondary">
+                        <i class="ti ti-filter"></i>
+                        <span>{{ __('Filter', 'assetaudit') }}</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="card">
+        {% if rows is empty %}
+            <div class="card-body text-muted">
+                <i class="ti ti-info-circle me-1"></i>{{ __('No audit found.', 'assetaudit') }}
+            </div>
+        {% else %}
+            <div class="table-responsive">
+                <table class="table table-hover card-table">
+                    <thead>
+                        <tr>
+                            <th>{{ __('Name') }}</th>
+                            <th>{{ __('Entity') }}</th>
+                            <th>{{ __('Item types', 'assetaudit') }}</th>
+                            <th>{{ __('Status') }}</th>
+                            <th>{{ __('Started by', 'assetaudit') }}</th>
+                            <th>{{ __('Started', 'assetaudit') }}</th>
+                            <th>{{ __('Closed', 'assetaudit') }}</th>
+                            <th class="text-end">{{ __('Counted / expected', 'assetaudit') }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in rows %}
+                            <tr>
+                                <td>{{ row.name is not empty ? row.name : ('#' ~ row.id) }}</td>
+                                <td>
+                                    {{ row.entity }}
+                                    {% if row.subentities %}
+                                        <span class="text-muted small">({{ __('and sub-entities', 'assetaudit') }})</span>
+                                    {% endif %}
+                                </td>
+                                <td>{{ row.itemtypes|join(', ') }}</td>
+                                <td><span class="badge {{ status_class[row.status_key] ?? 'bg-secondary-lt' }}">{{ row.status }}</span></td>
+                                <td>{{ row.starter }}</td>
+                                <td class="text-nowrap">{{ row.date_start|formatted_datetime }}</td>
+                                <td class="text-nowrap">{{ row.date_end is not empty ? row.date_end|formatted_datetime : '' }}</td>
+                                <td class="text-end text-nowrap">{{ row.counted }} / {{ row.expected }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% endif %}
+        {% if total > 0 %}
+            <div class="card-footer d-flex align-items-center">
+                <span class="text-muted">
+                    {{ __('%1$d-%2$d of %3$d', 'assetaudit')|format(first, last, total) }}
+                </span>
+                <div class="ms-auto">
+                    {% if prev_url is not empty %}
+                        <a class="btn btn-sm btn-outline-secondary" href="{{ prev_url }}"><i class="ti ti-chevron-left"></i>{{ __('Previous') }}</a>
+                    {% endif %}
+                    {% if next_url is not empty %}
+                        <a class="btn btn-sm btn-outline-secondary" href="{{ next_url }}">{{ __('Next') }}<i class="ti ti-chevron-right"></i></a>
+                    {% endif %}
+                </div>
+            </div>
+        {% endif %}
+    </div>
+</div>

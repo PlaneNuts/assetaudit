@@ -1,0 +1,82 @@
+{#
+ # assetaudit plugin for GLPI: configuration form (SPEC.md §9.5)
+ #}
+{% import 'components/form/fields_macros.html.twig' as fields %}
+
+{% set disabled = not can_edit %}
+
+<div class="container-fluid">
+    <form method="post" action="{{ form_url }}">
+        <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
+
+        <div class="card mb-3">
+            <div class="card-header">
+                <h3 class="card-title">
+                    <i class="ti ti-clipboard-check me-2"></i>{{ __('Audits', 'assetaudit') }}
+                </h3>
+            </div>
+            <div class="card-body row">
+                {{ fields.dropdownArrayField('itemtypes', null, allowed_itemtypes, __('Item types that can be audited', 'assetaudit'), {
+                    'multiple': true,
+                    'values': itemtypes,
+                    'disabled': disabled,
+                    'helper': __('Core hardware and active custom asset definitions that have financial information (it holds the date of last physical inventory) and a location.', 'assetaudit'),
+                }) }}
+
+                {{ fields.dropdownArrayField('excluded_states', null, state_choices, __('Statuses left out of the expected list', 'assetaudit'), {
+                    'multiple': true,
+                    'values': excluded_states,
+                    'disabled': disabled,
+                    'helper': __('For example disposed, lost or stolen items. Deleted items and templates are always left out.', 'assetaudit'),
+                }) }}
+
+                {{ fields.numberField('max_cart_items', item.fields['max_cart_items'], __('Maximum items in one cart', 'assetaudit'), {
+                    'min': max_cart_min,
+                    'max': max_cart_max,
+                    'disabled': disabled,
+                }) }}
+            </div>
+        </div>
+
+        <div class="card mb-3">
+            <div class="card-header">
+                <h3 class="card-title">
+                    <i class="ti ti-barcode me-2"></i>{{ __('Scanning', 'assetaudit') }}
+                </h3>
+            </div>
+            <div class="card-body row">
+                <div class="col-12 mb-3">
+                    <div class="form-label">{{ __('A scanned code matches', 'assetaudit') }}</div>
+                    {% for key, label in lookup_choices %}
+                        <div class="form-check form-check-inline">
+                            <input class="form-check-input" type="checkbox" name="lookup_fields[]" value="{{ key }}"
+                                   id="lookup_{{ key }}" {{ key in lookup_fields ? 'checked' : '' }} {{ disabled ? 'disabled' : '' }}>
+                            <label class="form-check-label" for="lookup_{{ key }}">{{ label }}</label>
+                        </div>
+                    {% endfor %}
+                    <div class="form-text">{{ __('Exact match, only on items of the entities you are working in.', 'assetaudit') }}</div>
+                </div>
+                {{ fields.dropdownYesNo('use_fields_lookup', item.fields['use_fields_lookup'], __('Also match a Fields plugin field', 'assetaudit'), {
+                    'disabled': disabled,
+                    'helper': __('Skipped for item types that do not have this container.', 'assetaudit'),
+                }) }}
+                {{ fields.textField('fields_container', item.fields['fields_container'], __('Fields plugin container (table suffix)', 'assetaudit'), {
+                    'disabled': disabled,
+                    'helper': __('For example legacyinventoryids, from the table glpi_plugin_fields_computerlegacyinventoryids.', 'assetaudit'),
+                }) }}
+                {{ fields.textField('fields_field', item.fields['fields_field'], __('Fields plugin field', 'assetaudit'), {
+                    'disabled': disabled,
+                }) }}
+            </div>
+        </div>
+
+        {% if can_edit %}
+            <div class="text-center mb-3">
+                <button type="submit" name="update" value="1" class="btn btn-primary">
+                    <i class="ti ti-device-floppy"></i>
+                    <span>{{ _x('button', 'Save') }}</span>
+                </button>
+            </div>
+        {% endif %}
+    </form>
+</div>
