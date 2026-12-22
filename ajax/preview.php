@@ -9,7 +9,7 @@
  * plugin's JS; GLPI 11 checks the CSRF token of XHR requests from the X-Glpi-Csrf-Token header.
  * Read-only; the start POST validates everything again.
  *
- *   entities_id, include_subentities, itemtypes[]  ->  {"count": N}
+ *   entities_id, include_subentities, itemtypes[], types[<itemtype>][]  ->  {"count": N}
  */
 
 use Glpi\Exception\Http\AccessDeniedHttpException;
@@ -31,6 +31,7 @@ echo json_encode([
     'count' => AuditManager::countExpected(
         (int) ($_POST['entities_id'] ?? -1),
         !empty($_POST['include_subentities']),
-        array_values($itemtypes)
+        array_values($itemtypes),
+        $_POST['types'] ?? []
     ),
 ]);

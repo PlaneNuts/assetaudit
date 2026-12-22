@@ -1,6 +1,21 @@
 # Changelog
 
-## 1.0.0 (unreleased): P5 hardening
+## 1.1.0 (unreleased): type filter
+
+- **Audit only some types of an item type**, e.g. Peripherals of type "VR Headsets". The start
+  form lists the types of each ticked item type, with "(no type)" for items whose type is empty;
+  leaving them all unticked audits every type, as before. Works for custom assets too (each
+  definition's own types). The preview, the snapshot and *Refresh expected list* follow the
+  filter; the audit page and the audit list show it ("Peripherals: VR Headsets").
+- Items of another type that are scanned are counted as unexpected (unchanged rule).
+- Two open audits on the same entity and item type are now allowed when their types don't
+  overlap. An audit on all types still blocks any other audit on that item type. Starting and
+  reopening audits now take turns on a lock, so two audits started at the same moment can't
+  overlap.
+- Upgrade: existing audits keep auditing all types.
+- The local test checklist is no longer offered for the repository (kept out by `.gitignore`).
+
+## 1.0.0 (2026-12-22): P5 hardening
 
 First release: physical inventory audits with scanning, inventory date and location updates,
 undo, variances and downloads (see 0.1.0–0.5.0 below). Changes since 0.5.0, from a security

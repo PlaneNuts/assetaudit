@@ -13,6 +13,11 @@ msgstr ""
 msgid "%1$d-%2$d of %3$d"
 msgstr ""
 
+#: src/AuditManager.php:1292
+#, php-format
+msgid "%1$s: %2$s"
+msgstr ""
+
 #: front/audit.form.php:118
 #, php-format
 msgid "%d item(s) could not be counted and stay in your cart with the reason."
@@ -48,7 +53,11 @@ msgstr ""
 msgid "%s item(s) in your cart"
 msgstr ""
 
-#: src/AuditManager.php:463 src/AuditManager.php:861 src/CountManager.php:60
+#: src/AuditManager.php:131 src/AuditManager.php:1279
+msgid "(no type)"
+msgstr ""
+
+#: src/AuditManager.php:621 src/AuditManager.php:1019 src/CountManager.php:60
 msgid "A cancellation of this audit was interrupted. Cancel it again to finish."
 msgstr ""
 
@@ -56,7 +65,7 @@ msgstr ""
 msgid "A cancellation of this audit was interrupted: some counted items were already restored. Cancel it again to finish; counting is blocked until then."
 msgstr ""
 
-#: src/AuditView.php:450
+#: src/AuditView.php:443
 msgid "A location of another entity"
 msgstr ""
 
@@ -93,7 +102,7 @@ msgstr ""
 msgid "Also match a Fields plugin field"
 msgstr ""
 
-#: src/AuditManager.php:275 src/AuditManager.php:991
+#: src/AuditManager.php:401 src/AuditManager.php:1154
 msgid "Another open audit already covers some of these entities and item types."
 msgstr ""
 
@@ -109,12 +118,12 @@ msgstr ""
 msgid "Asset audit: release audits stuck in processing"
 msgstr ""
 
-#: src/AuditManager.php:321
+#: src/AuditManager.php:455
 #, php-format
 msgid "Audit %1$s is already open for %2$s in %3$s. Complete or cancel it first."
 msgstr ""
 
-#: src/AuditManager.php:210
+#: src/AuditManager.php:322
 #, php-format
 msgid "Audit of %1$s on %2$s"
 msgstr ""
@@ -157,20 +166,24 @@ msgstr ""
 msgid "Choose a location from the list."
 msgstr ""
 
-#: templates/audit_start.html.twig:10 templates/audit_start.html.twig:73
+#: templates/audit_start.html.twig:10 templates/audit_start.html.twig:95
 msgid "Choose an entity and at least one item type to see how many items will be expected."
 msgstr ""
 
-#: src/AuditManager.php:188
+#: src/AuditManager.php:299
 msgid "Choose an entity you are working in."
 msgstr ""
 
-#: src/AuditManager.php:198
+#: src/AuditManager.php:309
 msgid "Choose at least one item type from the list."
 msgstr ""
 
 #: src/CountManager.php:241
 msgid "Choose the location you are counting in first."
+msgstr ""
+
+#: src/AuditManager.php:160
+msgid "Choose types from the list."
 msgstr ""
 
 #: templates/audits.html.twig:69
@@ -324,7 +337,7 @@ msgstr ""
 msgid "For example legacyinventoryids, from the table glpi_plugin_fields_computerlegacyinventoryids."
 msgstr ""
 
-#: src/AuditView.php:375
+#: src/AuditView.php:368
 msgid "In the trash bin"
 msgstr ""
 
@@ -369,6 +382,10 @@ msgstr ""
 msgid "Item types that can be audited"
 msgstr ""
 
+#: templates/audit_start.html.twig:74
+msgid "Leave all unticked to audit every type."
+msgstr ""
+
 #: src/CountManager.php:1062
 msgid "Location change refused by GLPI"
 msgstr ""
@@ -401,7 +418,7 @@ msgstr ""
 msgid "Missing, no longer in the audit"
 msgstr ""
 
-#: src/AuditView.php:376
+#: src/AuditView.php:369
 msgid "Moved out of the audited entities"
 msgstr ""
 
@@ -434,7 +451,7 @@ msgstr ""
 msgid "No location is available in the entities of this audit you work in."
 msgstr ""
 
-#: src/AuditView.php:374
+#: src/AuditView.php:367
 msgid "No longer exists"
 msgstr ""
 
@@ -467,7 +484,7 @@ msgstr ""
 msgid "One of the selected statuses does not exist."
 msgstr ""
 
-#: src/AuditManager.php:977
+#: src/AuditManager.php:1140
 msgid "Only completed audits can be reopened."
 msgstr ""
 
@@ -590,7 +607,7 @@ msgstr ""
 msgid "Skipped for item types that do not have this container."
 msgstr ""
 
-#: src/AuditManager.php:882
+#: src/AuditManager.php:1040
 #, php-format
 msgid "Some carts are not submitted yet: %s. Ask these users to submit them, or discard them (Manage right)."
 msgstr ""
@@ -611,7 +628,7 @@ msgstr ""
 msgid "Start audits and refresh their expected list; complete or cancel my own audits"
 msgstr ""
 
-#: templates/audit_start.html.twig:83
+#: templates/audit_start.html.twig:105
 msgid "Start the audit"
 msgstr ""
 
@@ -631,19 +648,19 @@ msgstr ""
 msgid "Submit cart"
 msgstr ""
 
-#: src/AuditManager.php:754
+#: src/AuditManager.php:912
 msgid "The audit could not be cancelled. The error was logged; restored lines stay restored, cancel again to finish."
 msgstr ""
 
-#: src/AuditManager.php:931
+#: src/AuditManager.php:1089
 msgid "The audit could not be completed. The error was logged."
 msgstr ""
 
-#: src/AuditManager.php:995
+#: src/AuditManager.php:1158
 msgid "The audit could not be reopened. The error was logged."
 msgstr ""
 
-#: src/AuditManager.php:279
+#: src/AuditManager.php:405
 msgid "The audit could not be started. The error was logged."
 msgstr ""
 
@@ -669,7 +686,7 @@ msgstr ""
 msgid "The cart size must be between %1$d and %2$d items."
 msgstr ""
 
-#: src/AuditManager.php:840
+#: src/AuditManager.php:998
 msgid "The carts could not be discarded. The error was logged."
 msgstr ""
 
@@ -677,7 +694,7 @@ msgstr ""
 msgid "The date of last physical inventory could not be saved."
 msgstr ""
 
-#: src/AuditManager.php:512
+#: src/AuditManager.php:670
 msgid "The expected list could not be refreshed. The error was logged."
 msgstr ""
 
@@ -689,7 +706,7 @@ msgstr ""
 msgid "The line was un-counted."
 msgstr ""
 
-#: src/AuditManager.php:204
+#: src/AuditManager.php:316
 #, php-format
 msgid "The name may have at most %d characters."
 msgstr ""
@@ -707,7 +724,7 @@ msgstr ""
 msgid "These item types cannot be audited: %s"
 msgstr ""
 
-#: src/AuditManager.php:469 src/AuditManager.php:655 src/AuditManager.php:822 src/AuditManager.php:868 src/CountManager.php:57 src/CountManager.php:151 src/CountManager.php:682 src/CountManager.php:887 src/CountManager.php:894
+#: src/AuditManager.php:627 src/AuditManager.php:813 src/AuditManager.php:980 src/AuditManager.php:1026 src/CountManager.php:57 src/CountManager.php:151 src/CountManager.php:682 src/CountManager.php:887 src/CountManager.php:894
 msgid "This audit is not open."
 msgstr ""
 
@@ -725,6 +742,11 @@ msgstr ""
 
 #: src/CountManager.php:904
 msgid "This line can not be un-counted."
+msgstr ""
+
+#: templates/audit_start.html.twig:72
+#, php-format
+msgid "Types of %s"
 msgstr ""
 
 #: templates/audit.html.twig:447 templates/audit.html.twig:449
@@ -756,11 +778,11 @@ msgstr ""
 msgid "Where are you counting?"
 msgstr ""
 
-#: src/AuditManager.php:646
+#: src/AuditManager.php:804
 msgid "You are not allowed to cancel this audit."
 msgstr ""
 
-#: src/AuditManager.php:857
+#: src/AuditManager.php:1015
 msgid "You are not allowed to complete this audit."
 msgstr ""
 
@@ -768,19 +790,19 @@ msgstr ""
 msgid "You are not allowed to count in this audit."
 msgstr ""
 
-#: src/AuditManager.php:815
+#: src/AuditManager.php:973
 msgid "You are not allowed to discard carts of this audit."
 msgstr ""
 
-#: src/AuditManager.php:456
+#: src/AuditManager.php:614
 msgid "You are not allowed to refresh this audit."
 msgstr ""
 
-#: src/AuditManager.php:952
+#: src/AuditManager.php:1110
 msgid "You are not allowed to reopen this audit."
 msgstr ""
 
-#: src/AuditManager.php:182
+#: src/AuditManager.php:293
 msgid "You are not allowed to start audits."
 msgstr ""
 

@@ -30,6 +30,9 @@ final class AuditManager
 {
     public const NAME_MAX_LENGTH = 255;
 
+    /** activescopes.types_id of a scope covering all types of an item type (SPEC §15). */
+    public const ALL_TYPES = -1;
+
     /** Items per batch: transit references are looked up one batch at a time. */
     private const SNAPSHOT_CHUNK = 1000;
 
@@ -70,6 +73,102 @@ final class AuditManager
     }
 
     /**
+     * The type dropdown of an item type (SPEC §15): `<Itemtype>Type` and its foreign key, for core
+     * and custom assets alike, or null when the item type has none.
+     *
+     * @param class-string<CommonDBTM> $itemtype
+     * @return array{class: class-string<CommonDBTM>, field: string}|null
+     */
+    public static function getTypeField(string $itemtype): ?array
+    {
+        /** @var \DBmysql $DB */
+        global $DB;
+
+        $class = $itemtype . 'Type';
+        if (!is_a($itemtype, CommonDBTM::class, true) || !is_a($class, CommonDBTM::class, true)) {
+            return null;
+        }
+        $field = $class::getForeignKeyField();
+        return $DB->fieldExists($itemtype::getTable(), $field) ? ['class' => $class, 'field' => $field] : null;
+    }
+
+    /**
+     * Types offered on the start form for each offered item type that has a type dropdown:
+     * "(no type)" (0) first, then the types by name. Custom asset types are limited to their
+     * own definition.
+     *
+     * @return array<class-string<CommonDBTM>, array<int, string>>
+     */
+    public static function getTypeChoices(): array
+    {
+        /** @var \DBmysql $DB */
+        global $DB;
+
+        $choices = [];
+        foreach (array_keys(self::getItemtypeChoices()) as $itemtype) {
+            $type = self::getTypeField($itemtype);
+            if ($type === null) {
+                continue;
+            }
+            $class = $type['class'];
+            $table = $class::getTable();
+            $where = $class::getSystemSQLCriteria($table);
+            if ($DB->fieldExists($table, 'entities_id')) {
+                $where[] = getEntitiesRestrictCriteria($table, '', '', true);
+            }
+            $names = [];
+            foreach (
+                $DB->request([
+                    'SELECT' => ["$table.id", "$table.name"],
+                    'FROM'   => $table,
+                    'WHERE'  => $where,
+                ]) as $row
+            ) {
+                $name = trim((string) ($row['name'] ?? ''));
+                $names[(int) $row['id']] = $name !== '' ? $name : sprintf('#%d', (int) $row['id']);
+            }
+            natcasesort($names);
+            $choices[$itemtype] = [0 => __('(no type)', 'assetaudit')] + $names;
+        }
+        return $choices;
+    }
+
+    /**
+     * Validate the posted types (`types[<itemtype>][]`) of the chosen item types against the
+     * server-built choices. An item type with no type picked, or without a type dropdown, gets
+     * [] (all types).
+     *
+     * @param mixed $posted
+     * @param string[] $itemtypes validated item types
+     * @return array<string, int[]> itemtype => sorted type ids, [] = all
+     * @throws AuditException when a posted type is not offered
+     */
+    public static function parseTypes(mixed $posted, array $itemtypes): array
+    {
+        $posted  = is_array($posted) ? $posted : [];
+        $choices = self::getTypeChoices();
+        $filters = [];
+        foreach ($itemtypes as $itemtype) {
+            $picked = $posted[$itemtype] ?? [];
+            $picked = is_array($picked) ? $picked : [$picked];
+            $ids    = [];
+            foreach ($picked as $value) {
+                if ($value === '' || $value === null) {
+                    continue; // empty option of the select
+                }
+                if (!is_scalar($value) || !ctype_digit((string) $value) || !isset($choices[$itemtype][(int) $value])) {
+                    throw new AuditException(__('Choose types from the list.', 'assetaudit'));
+                }
+                $ids[] = (int) $value;
+            }
+            $ids = array_values(array_unique($ids));
+            sort($ids);
+            $filters[$itemtype] = $ids;
+        }
+        return $filters;
+    }
+
+    /**
      * Entities an audit started on $entities_id covers: the entity, plus its sub-entities when
      * asked, limited to the user's AuditScope (SPEC §4).
      *
@@ -106,9 +205,10 @@ final class AuditManager
      *
      * @param class-string<CommonDBTM> $itemtype
      * @param int[] $entities
+     * @param int[] $types picked types (SPEC §15), [] = all
      * @return array<mixed>
      */
-    private static function getExpectedCriteria(string $itemtype, array $entities): array
+    private static function getExpectedCriteria(string $itemtype, array $entities, array $types = []): array
     {
         /** @var \DBmysql $DB */
         global $DB;
@@ -125,6 +225,10 @@ final class AuditManager
         if ($excluded !== [] && $DB->fieldExists($table, 'states_id')) {
             $where[] = ['NOT' => ["$table.states_id" => $excluded]];
         }
+        $type = $types !== [] ? self::getTypeField($itemtype) : null;
+        if ($type !== null) {
+            $where["$table.{$type['field']}"] = $types;
+        }
         // Custom assets share one table: restrict to this definition.
         return $where + $itemtype::getSystemSQLCriteria($table);
     }
@@ -134,8 +238,9 @@ final class AuditManager
      * but returns 0 for anything invalid instead of explaining why.
      *
      * @param string[] $itemtypes
+     * @param mixed $types posted `types[<itemtype>][]`
      */
-    public static function countExpected(int $entities_id, bool $include_subentities, array $itemtypes): int
+    public static function countExpected(int $entities_id, bool $include_subentities, array $itemtypes, mixed $types = []): int
     {
         /** @var \DBmysql $DB */
         global $DB;
@@ -143,18 +248,24 @@ final class AuditManager
         if (!Audit::canStart()) {
             return 0;
         }
-        $entities = self::computeAuditEntities($entities_id, $include_subentities);
-        $allowed  = self::getItemtypeChoices();
-        $total    = 0;
-        foreach (array_unique($itemtypes) as $itemtype) {
-            if ($entities === [] || !isset($allowed[$itemtype])) {
+        $entities  = self::computeAuditEntities($entities_id, $include_subentities);
+        $allowed   = self::getItemtypeChoices();
+        $itemtypes = array_values(array_filter(array_unique($itemtypes), static fn($type) => isset($allowed[$type])));
+        try {
+            $filters = self::parseTypes($types, $itemtypes);
+        } catch (AuditException) {
+            return 0;
+        }
+        $total = 0;
+        foreach ($itemtypes as $itemtype) {
+            if ($entities === []) {
                 continue;
             }
             $table  = $itemtype::getTable();
             $total += (int) ($DB->request([
                 'SELECT' => [QueryFunction::count("$table.id", alias: 'cpt')],
                 'FROM'   => $table,
-                'WHERE'  => self::getExpectedCriteria($itemtype, $entities),
+                'WHERE'  => self::getExpectedCriteria($itemtype, $entities, $filters[$itemtype]),
             ])->current()['cpt'] ?? 0);
         }
         return $total;
@@ -169,7 +280,7 @@ final class AuditManager
      * entities, item types, active scopes (overlap guard) and the snapshot.
      *
      * @param array<string, mixed> $input raw POST: name, comment, entities_id,
-     *                                    include_subentities, itemtypes[]
+     *                                    include_subentities, itemtypes[], types[<itemtype>][]
      * @return int the new audit's id
      * @throws AuditException with a message for the user
      */
@@ -197,6 +308,7 @@ final class AuditManager
         if ($itemtypes === [] || count($itemtypes) !== count($requested)) {
             throw new AuditException(__('Choose at least one item type from the list.', 'assetaudit'));
         }
+        $filters = self::parseTypes($input['types'] ?? [], $itemtypes);
 
         $name = trim((string) ($input['name'] ?? ''));
         if (mb_strlen($name) > self::NAME_MAX_LENGTH) {
@@ -215,14 +327,20 @@ final class AuditManager
         }
         $comment = trim((string) ($input['comment'] ?? ''));
 
-        // Friendly overlap message; the UNIQUE key below is what actually guarantees it.
-        $conflict = self::findOverlap(0, $entities, $itemtypes);
+        // Friendly early message; checked again under the scope lock below.
+        $conflict = self::findOverlap(0, $entities, $filters);
         if ($conflict !== null) {
             throw new AuditException($conflict);
         }
 
         $DB->beginTransaction();
         try {
+            self::lockScopes();
+            $conflict = self::findOverlap(0, $entities, $filters);
+            if ($conflict !== null) {
+                throw new AuditException($conflict);
+            }
+
             $audit     = new Audit();
             $audits_id = (int) $audit->add([
                 'name'                => $name,
@@ -248,17 +366,25 @@ final class AuditManager
                     'plugin_assetaudit_audits_id' => $audits_id,
                     'itemtype'                    => $itemtype,
                 ]);
+                foreach ($filters[$itemtype] as $types_id) {
+                    $DB->insert(Install::TABLE_TYPES, [
+                        'plugin_assetaudit_audits_id' => $audits_id,
+                        'itemtype'                    => $itemtype,
+                        'types_id'                    => $types_id,
+                    ]);
+                }
             }
-            self::insertActiveScopes($audits_id, $entities, $itemtypes);
+            self::insertActiveScopes($audits_id, $entities, $filters);
 
             $counts = [];
             foreach ($itemtypes as $itemtype) {
-                $counts[$itemtype] = self::snapshot($audits_id, $itemtype, $entities, 'snapshot');
+                $counts[$itemtype] = self::snapshot($audits_id, $itemtype, $entities, 'snapshot', $filters[$itemtype]);
             }
 
             EventLog::add($audits_id, EventLog::START, [
                 'entities'  => $entities,
                 'itemtypes' => $itemtypes,
+                'types'     => array_filter($filters),
                 'expected'  => $counts,
             ]);
 
@@ -271,7 +397,7 @@ final class AuditManager
             if (self::isDuplicateKey($e)) {
                 // Another audit was started on the same entities and types at the same moment.
                 throw new AuditException(
-                    self::findOverlap(0, $entities, $itemtypes)
+                    self::findOverlap(0, $entities, $filters)
                         ?? __('Another open audit already covers some of these entities and item types.', 'assetaudit')
                 );
             }
@@ -283,25 +409,33 @@ final class AuditManager
     }
 
     /**
-     * Message naming an open audit that already covers one of these (entity, item type) pairs,
-     * or null. $except_audits_id lets reopen() ignore the audit itself.
+     * Message naming an open audit that already covers part of this scope, or null.
+     * $except_audits_id lets reopen() ignore the audit itself. Two scopes on the same entity and
+     * item type overlap when either covers all types, or when they share a type (SPEC §15).
+     * Reliable only under lockScopes(); without it, an early friendly check.
      *
      * @param int[] $entities
-     * @param string[] $itemtypes
+     * @param array<string, int[]> $filters itemtype => picked types, [] = all
      */
-    public static function findOverlap(int $except_audits_id, array $entities, array $itemtypes): ?string
+    public static function findOverlap(int $except_audits_id, array $entities, array $filters): ?string
     {
         /** @var \DBmysql $DB */
         global $DB;
 
-        if ($entities === [] || $itemtypes === []) {
+        if ($entities === [] || $filters === []) {
             return null;
+        }
+        $per_type = [];
+        foreach ($filters as $itemtype => $types) {
+            $per_type[] = $types === []
+                ? ['itemtype' => $itemtype]
+                : ['itemtype' => $itemtype, 'types_id' => array_merge([self::ALL_TYPES], $types)];
         }
         $row = $DB->request([
             'FROM'  => Install::TABLE_ACTIVESCOPES,
             'WHERE' => [
                 'entities_id' => $entities,
-                'itemtype'    => $itemtypes,
+                'OR'          => $per_type,
                 'NOT'         => ['plugin_assetaudit_audits_id' => $except_audits_id],
             ],
             'LIMIT' => 1,
@@ -326,21 +460,44 @@ final class AuditManager
     }
 
     /**
-     * @param int[] $entities
-     * @param string[] $itemtypes
+     * First statement of a start or reopen transaction: serializes them on the config row, so
+     * the overlap check that follows sees every committed scope (SPEC §15). Taken before any
+     * read, so the transaction's snapshot starts after the lock.
      */
-    private static function insertActiveScopes(int $audits_id, array $entities, array $itemtypes): void
+    private static function lockScopes(): void
+    {
+        /** @var \DBmysql $DB */
+        global $DB;
+
+        $DB->update(
+            Install::TABLE_CONFIGS,
+            ['scope_revision' => new QueryExpression(\DBmysql::quoteName('scope_revision') . ' + 1')],
+            ['id' => Config::CONFIG_ID]
+        );
+        if ($DB->affectedRows() !== 1) {
+            throw new \RuntimeException('Configuration row missing: reinstall the plugin.');
+        }
+    }
+
+    /**
+     * @param int[] $entities
+     * @param array<string, int[]> $filters itemtype => picked types, [] = all
+     */
+    private static function insertActiveScopes(int $audits_id, array $entities, array $filters): void
     {
         /** @var \DBmysql $DB */
         global $DB;
 
         foreach ($entities as $id) {
-            foreach ($itemtypes as $itemtype) {
-                $DB->insert(Install::TABLE_ACTIVESCOPES, [
-                    'entities_id'                 => $id,
-                    'itemtype'                    => $itemtype,
-                    'plugin_assetaudit_audits_id' => $audits_id,
-                ]);
+            foreach ($filters as $itemtype => $types) {
+                foreach ($types === [] ? [self::ALL_TYPES] : $types as $types_id) {
+                    $DB->insert(Install::TABLE_ACTIVESCOPES, [
+                        'entities_id'                 => $id,
+                        'itemtype'                    => $itemtype,
+                        'types_id'                    => $types_id,
+                        'plugin_assetaudit_audits_id' => $audits_id,
+                    ]);
+                }
             }
         }
     }
@@ -351,9 +508,10 @@ final class AuditManager
      *
      * @param class-string<CommonDBTM> $itemtype
      * @param int[] $entities
+     * @param int[] $types picked types, [] = all
      * @return int number of lines added
      */
-    private static function snapshot(int $audits_id, string $itemtype, array $entities, string $source): int
+    private static function snapshot(int $audits_id, string $itemtype, array $entities, string $source, array $types): int
     {
         /** @var \DBmysql $DB */
         global $DB;
@@ -367,7 +525,7 @@ final class AuditManager
             }
         }
 
-        $where = self::getExpectedCriteria($itemtype, $entities);
+        $where = self::getExpectedCriteria($itemtype, $entities, $types);
         if ($source !== 'snapshot') {
             // Refresh: only items not yet in the audit (expected or counted as unexpected).
             $where[] = ['NOT' => ["$table.id" => new QuerySubQuery([
@@ -458,7 +616,7 @@ final class AuditManager
 
         $audits_id = (int) $audit->getID();
         $entities  = self::getAuditEntities($audits_id);
-        $itemtypes = self::getAuditItemtypes($audits_id);
+        $filters   = self::getAuditFilters($audits_id);
         if (self::hasInterruptedCancel($audits_id)) {
             throw new AuditException(__('A cancellation of this audit was interrupted. Cancel it again to finish.', 'assetaudit'));
         }
@@ -476,11 +634,11 @@ final class AuditManager
 
             $added        = [];
             $reclassified = 0;
-            foreach ($itemtypes as $itemtype) {
+            foreach ($filters as $itemtype => $types) {
                 if (!is_a($itemtype, CommonDBTM::class, true)) {
                     continue;
                 }
-                $added[$itemtype] = self::snapshot($audits_id, $itemtype, $entities, 'refresh');
+                $added[$itemtype] = self::snapshot($audits_id, $itemtype, $entities, 'refresh', $types);
 
                 // Unexpected lines (counted before they matched) whose item now matches.
                 $table = $itemtype::getTable();
@@ -494,7 +652,7 @@ final class AuditManager
                         'items_id'                    => new QuerySubQuery([
                             'SELECT' => "$table.id",
                             'FROM'   => $table,
-                            'WHERE'  => self::getExpectedCriteria($itemtype, $entities),
+                            'WHERE'  => self::getExpectedCriteria($itemtype, $entities, $types),
                         ]),
                     ]
                 );
@@ -953,15 +1111,20 @@ final class AuditManager
         }
         $audits_id = (int) $audit->getID();
         $entities  = self::getAuditEntities($audits_id);
-        $itemtypes = self::getAuditItemtypes($audits_id);
+        $filters   = self::getAuditFilters($audits_id);
 
-        $conflict = self::findOverlap($audits_id, $entities, $itemtypes);
+        $conflict = self::findOverlap($audits_id, $entities, $filters);
         if ($conflict !== null) {
             throw new AuditException($conflict);
         }
 
         $DB->beginTransaction();
         try {
+            self::lockScopes();
+            $conflict = self::findOverlap($audits_id, $entities, $filters);
+            if ($conflict !== null) {
+                throw new AuditException($conflict);
+            }
             $DB->update(
                 Install::TABLE_AUDITS,
                 [
@@ -976,7 +1139,7 @@ final class AuditManager
             if ($DB->affectedRows() !== 1) {
                 throw new AuditException(__('Only completed audits can be reopened.', 'assetaudit'));
             }
-            self::insertActiveScopes($audits_id, $entities, $itemtypes);
+            self::insertActiveScopes($audits_id, $entities, $filters);
             Results::clear($audits_id);
             EventLog::add($audits_id, EventLog::REOPEN);
             $DB->commit();
@@ -987,7 +1150,7 @@ final class AuditManager
             $DB->rollBack();
             if (self::isDuplicateKey($e)) {
                 throw new AuditException(
-                    self::findOverlap($audits_id, $entities, $itemtypes)
+                    self::findOverlap($audits_id, $entities, $filters)
                         ?? __('Another open audit already covers some of these entities and item types.', 'assetaudit')
                 );
             }
@@ -1062,6 +1225,76 @@ final class AuditManager
             $types[] = (string) $row['itemtype'];
         }
         return $types;
+    }
+
+    /**
+     * The audit's item types with their picked types (SPEC §15).
+     *
+     * @return array<string, int[]> itemtype => sorted type ids, [] = all types
+     */
+    public static function getAuditFilters(int $audits_id): array
+    {
+        /** @var \DBmysql $DB */
+        global $DB;
+
+        $filters = array_fill_keys(self::getAuditItemtypes($audits_id), []);
+        foreach (
+            $DB->request([
+                'SELECT' => ['itemtype', 'types_id'],
+                'FROM'   => Install::TABLE_TYPES,
+                'WHERE'  => ['plugin_assetaudit_audits_id' => $audits_id],
+                'ORDER'  => ['types_id'],
+            ]) as $row
+        ) {
+            if (isset($filters[$row['itemtype']])) {
+                $filters[$row['itemtype']][] = (int) $row['types_id'];
+            }
+        }
+        return $filters;
+    }
+
+    /**
+     * Labels of the audit's item types, with their picked types: "Peripherals: VR Headsets,
+     * (no type)" (SPEC §15). A type purged since the start shows as "#id".
+     *
+     * @return string[] sorted
+     */
+    public static function describeItemtypes(int $audits_id, bool $plural = true): array
+    {
+        /** @var \DBmysql $DB */
+        global $DB;
+
+        $labels = [];
+        foreach (self::getAuditFilters($audits_id) as $itemtype => $types) {
+            if (!is_a($itemtype, CommonDBTM::class, true)) {
+                $labels[] = $itemtype;
+                continue;
+            }
+            $label = $itemtype::getTypeName($plural ? Session::getPluralNumber() : 1);
+            $type  = $types !== [] ? self::getTypeField($itemtype) : null;
+            if ($type !== null) {
+                $table = $type['class']::getTable();
+                $names = [];
+                if (in_array(0, $types, true)) {
+                    $names[0] = __('(no type)', 'assetaudit');
+                }
+                $ids = array_values(array_diff($types, [0]));
+                if ($ids !== []) {
+                    foreach ($DB->request(['SELECT' => ['id', 'name'], 'FROM' => $table, 'WHERE' => ['id' => $ids]]) as $row) {
+                        $names[(int) $row['id']] = (string) $row['name'];
+                    }
+                }
+                $parts = [];
+                foreach ($types as $id) {
+                    $parts[] = $names[$id] ?? sprintf('#%d', $id);
+                }
+                natcasesort($parts);
+                $label = sprintf(__('%1$s: %2$s', 'assetaudit'), $label, implode(', ', $parts));
+            }
+            $labels[] = $label;
+        }
+        sort($labels, SORT_NATURAL | SORT_FLAG_CASE);
+        return $labels;
     }
 
     private static function isDuplicateKey(Throwable $e): bool

@@ -51,6 +51,15 @@ document.addEventListener('DOMContentLoaded', () => {
             body.append('include_subentities', '1');
         }
         types.forEach((type) => body.append('itemtypes[]', type.value));
+        // Picked types of the ticked item types only (SPEC §15).
+        types.forEach((type) => {
+            const list = typeBoxes.get(type.value);
+            if (list !== undefined) {
+                list.querySelectorAll('input[type="checkbox"]:checked').forEach((input) => {
+                    body.append(input.name, input.value);
+                });
+            }
+        });
 
         const current = ++sequence;
         fetch(form.dataset.previewUrl, {
@@ -80,10 +89,26 @@ document.addEventListener('DOMContentLoaded', () => {
             });
     };
 
+    // Type lists (SPEC §15): shown only under a ticked item type.
+    const typeBoxes = new Map();
+    form.querySelectorAll('[data-assetaudit-types-for]').forEach((box) => {
+        typeBoxes.set(box.dataset.assetauditTypesFor, box);
+    });
+    const toggleTypes = () => {
+        form.querySelectorAll('input[name="itemtypes[]"]').forEach((input) => {
+            const box = typeBoxes.get(input.value);
+            if (box !== undefined) {
+                box.classList.toggle('d-none', !input.checked);
+            }
+        });
+    };
+
     form.addEventListener('change', () => {
+        toggleTypes();
         clearTimeout(timer);
         timer = setTimeout(update, 250);
     });
+    toggleTypes();
     update();
 });
 

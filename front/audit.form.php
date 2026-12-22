@@ -224,6 +224,7 @@ if (!isset($_GET['id'])) {
         'entities'    => AuditManager::getEntityChoices(),
         'active'      => (int) ($_SESSION['glpiactive_entity'] ?? -1),
         'itemtypes'   => AuditManager::getItemtypeChoices(),
+        'type_choices' => AuditManager::getTypeChoices(),
         'form_url'    => Audit::getFormURL(),
         'preview_url' => $CFG_GLPI['root_doc'] . '/plugins/assetaudit/ajax/preview.php',
         'list_url'    => Audit::getSearchURL(),

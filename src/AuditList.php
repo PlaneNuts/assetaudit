@@ -114,22 +114,7 @@ final class AuditList
      */
     private static function getItemtypeNames(int $audits_id): array
     {
-        /** @var \DBmysql $DB */
-        global $DB;
-
-        $names = [];
-        foreach (
-            $DB->request([
-                'SELECT' => ['itemtype'],
-                'FROM'   => Install::TABLE_ITEMTYPES,
-                'WHERE'  => ['plugin_assetaudit_audits_id' => $audits_id],
-            ]) as $row
-        ) {
-            $itemtype = (string) $row['itemtype'];
-            $names[]  = is_a($itemtype, \CommonDBTM::class, true) ? $itemtype::getTypeName(1) : $itemtype;
-        }
-        sort($names);
-        return $names;
+        return AuditManager::describeItemtypes($audits_id, false);
     }
 
     /**

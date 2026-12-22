@@ -64,6 +64,28 @@
                                 </div>
                             {% endfor %}
                         </div>
+                        {% for key, label in itemtypes %}
+                            {% if type_choices[key] is defined %}
+                                {% set outer = loop.index %}
+                                <fieldset class="col-12 border rounded p-2" data-assetaudit-types-for="{{ key }}">
+                                    <legend class="form-label fs-5 float-none w-auto px-1 mb-1">
+                                        {{ __('Types of %s', 'assetaudit')|format(label) }}
+                                    </legend>
+                                    <div class="form-text mt-0 mb-2">{{ __('Leave all unticked to audit every type.', 'assetaudit') }}</div>
+                                    <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-4 g-1">
+                                        {% for type_id, type_label in type_choices[key] %}
+                                            <div class="col">
+                                                <div class="form-check mb-0">
+                                                    <input class="form-check-input" type="checkbox" name="types[{{ key }}][]" value="{{ type_id }}"
+                                                           id="assetaudit-subtype-{{ outer }}-{{ loop.index }}">
+                                                    <label class="form-check-label {{ type_id == 0 ? 'fst-italic' : '' }}" for="assetaudit-subtype-{{ outer }}-{{ loop.index }}">{{ type_label }}</label>
+                                                </div>
+                                            </div>
+                                        {% endfor %}
+                                    </div>
+                                </fieldset>
+                            {% endif %}
+                        {% endfor %}
                         <div class="col-12">
                             <label class="form-label" for="assetaudit-comment">{{ __('Comments') }}</label>
                             <textarea class="form-control" id="assetaudit-comment" name="comment" rows="2"></textarea>

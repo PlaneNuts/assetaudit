@@ -27,6 +27,7 @@ final class Install
     public const TABLE_AUDITS        = 'glpi_plugin_assetaudit_audits';
     public const TABLE_ENTITIES      = 'glpi_plugin_assetaudit_audits_entities';
     public const TABLE_ITEMTYPES     = 'glpi_plugin_assetaudit_audits_itemtypes';
+    public const TABLE_TYPES         = 'glpi_plugin_assetaudit_audits_types';
     public const TABLE_ACTIVESCOPES  = 'glpi_plugin_assetaudit_activescopes';
     public const TABLE_LINES         = 'glpi_plugin_assetaudit_lines';
     public const TABLE_CARTS         = 'glpi_plugin_assetaudit_carts';
@@ -42,6 +43,7 @@ final class Install
             self::TABLE_AUDITS,
             self::TABLE_ENTITIES,
             self::TABLE_ITEMTYPES,
+            self::TABLE_TYPES,
             self::TABLE_ACTIVESCOPES,
             self::TABLE_LINES,
             self::TABLE_CARTS,
@@ -151,14 +153,26 @@ final class Install
             UNIQUE KEY `unicity` (`plugin_assetaudit_audits_id`, `itemtype`),
             KEY `itemtype` (`itemtype`)";
 
-        // Concurrency guard: no two open audits on the same (entity, itemtype) (SPEC §3 Overlap).
+        // 1.1.0: types picked per item type (SPEC §15). No row for an item type = all its types;
+        // types_id 0 = items with no type.
+        $tables[self::TABLE_TYPES] = "
+            `id` int {$sign} NOT NULL AUTO_INCREMENT,
+            `plugin_assetaudit_audits_id` int unsigned NOT NULL DEFAULT '0',
+            `itemtype` varchar(255) NOT NULL,
+            `types_id` int unsigned NOT NULL DEFAULT '0',
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `unicity` (`plugin_assetaudit_audits_id`, `itemtype`, `types_id`)";
+
+        // Open audits' (entity, itemtype, type) rows; types_id -1 = all types. Overlap is checked
+        // under the configs.scope_revision row lock (SPEC §15); the UNIQUE key is a backstop.
         $tables[self::TABLE_ACTIVESCOPES] = "
             `id` int {$sign} NOT NULL AUTO_INCREMENT,
             `entities_id` int unsigned NOT NULL DEFAULT '0',
             `itemtype` varchar(255) NOT NULL,
+            `types_id` int NOT NULL DEFAULT '-1',
             `plugin_assetaudit_audits_id` int unsigned NOT NULL DEFAULT '0',
             PRIMARY KEY (`id`),
-            UNIQUE KEY `unicity` (`entities_id`, `itemtype`),
+            UNIQUE KEY `unicity_types` (`entities_id`, `itemtype`, `types_id`),
             KEY `plugin_assetaudit_audits_id` (`plugin_assetaudit_audits_id`)";
 
         // One row per item of an audit, expected or counted. UNIQUE(audit, item) = counted once.
@@ -275,6 +289,7 @@ final class Install
             `fields_field` varchar(64) NOT NULL DEFAULT 'legacyidfield',
             `excluded_states` text,
             `max_cart_items` int NOT NULL DEFAULT '500',
+            `scope_revision` int unsigned NOT NULL DEFAULT '0',
             `date_mod` timestamp NULL DEFAULT NULL,
             PRIMARY KEY (`id`)";
 
@@ -304,6 +319,13 @@ final class Install
         $migration->addField(self::TABLE_LINES, 'result', 'varchar(32) DEFAULT NULL', ['after' => 'date_restored']);
         $migration->addField(self::TABLE_LINES, 'result_detail', 'varchar(255) DEFAULT NULL', ['after' => 'result']);
         $migration->addKey(self::TABLE_LINES, ['plugin_assetaudit_audits_id', 'result'], 'result');
+
+        // 1.1.0: type filter (SPEC §15). Existing scopes become "all types" (-1). The UNIQUE key
+        // gets a new name so that a rerun neither drops it again nor skips re-adding it.
+        $migration->addField(self::TABLE_ACTIVESCOPES, 'types_id', "int NOT NULL DEFAULT '-1'", ['after' => 'itemtype']);
+        $migration->addKey(self::TABLE_ACTIVESCOPES, ['entities_id', 'itemtype', 'types_id'], 'unicity_types', 'UNIQUE');
+        $migration->dropKey(self::TABLE_ACTIVESCOPES, 'unicity');
+        $migration->addField(self::TABLE_CONFIGS, 'scope_revision', 'int unsigned NOT NULL DEFAULT 0', ['after' => 'max_cart_items']);
     }
 
     private static function createDefaultConfig(): void

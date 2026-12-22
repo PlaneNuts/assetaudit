@@ -7,7 +7,7 @@ physical inventory** set to today and its **location** corrected. While counting
 remains (downloadable); on completion, the variances.
 
 - GLPI 11.0.x (tested target: 11.0.14), PHP 8.2+
-- Status: **1.0.0**: start, count, undo, complete, reopen, results and downloads.
+- Status: **1.1.0**: start (optionally limited to some types), count, undo, complete, reopen, results and downloads.
 
 ## Install
 
@@ -45,8 +45,12 @@ otherwise. They must still be able to see the item type.
 ## Starting an audit
 
 *Tools > Asset audits > Start an audit* (Start right). Choose the entity (and whether to include
-its sub-entities) and the item types; the form shows how many items will be expected. Starting
-freezes that list. It can't overlap an open audit on the same entity and item type.
+its sub-entities) and the item types; the form shows how many items will be expected. To audit only
+some types of an item type (for example Peripherals of type *VR Headsets*), tick those types
+under the item type; *(no type)* selects items whose type is empty, and leaving every type
+unticked audits them all. Starting freezes that list. It can't overlap an open audit on the same
+entity, item type and type: an audit on all types of an item type blocks any other audit on it.
+Scanned items of a type that wasn't picked are counted as unexpected.
 *Refresh expected list* adds items that match later (for example, new purchases).
 
 If the **transitmanager** plugin is active, items in transit are listed separately and don't count

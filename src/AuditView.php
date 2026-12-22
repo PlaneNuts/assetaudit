@@ -116,14 +116,7 @@ final class AuditView
      */
     public function getItemtypeNames(): array
     {
-        $names = [];
-        foreach (AuditManager::getAuditItemtypes($this->audits_id) as $itemtype) {
-            $names[] = is_a($itemtype, CommonDBTM::class, true)
-                ? $itemtype::getTypeName(Session::getPluralNumber())
-                : $itemtype;
-        }
-        sort($names, SORT_NATURAL | SORT_FLAG_CASE);
-        return $names;
+        return AuditManager::describeItemtypes($this->audits_id);
     }
 
     /**
