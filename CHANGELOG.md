@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.2.0 (unreleased): optional location and shelf labels
+
+- **The location is optional.** The count screen starts on *Keep each item's current location*:
+  counting then sets the date of last physical inventory only, and leaves the location alone (no
+  lock, nothing to restore on undo). These lines get a *Location kept* badge.
+- **Searchable location list.** Type part of a location's name, or click the list and scan a shelf
+  label: options show the location's code in brackets, and an exact code match comes first, so
+  the scanner's Enter picks it. Then the cursor goes back to the item scan field. The item scan
+  field never matches locations.
+- **One cart, several shelves.** Each item in the cart keeps the location chosen when it was
+  scanned, shown in a new *Counted in* column. Scanning an item again at another shelf moves it
+  there in the cart. Changing the location only applies to the next scans.
+- Counting no longer needs a location first. A recount with *Keep* never moves an item back.
+- Unknown codes scanned without a location are shown to whoever scanned them and to users who
+  cover all the audit's entities.
+- Upgrade: items already in a cart keep the location of their cart.
+
 ## 1.1.0 (2026-12-22): type filter
 
 - **Audit only some types of an item type**, e.g. Peripherals of type "VR Headsets". The start

@@ -56,9 +56,26 @@ final class Install
 
     public static function install(Migration $migration): bool
     {
+        /** @var \DBmysql $DB */
+        global $DB;
+
+        // 1.2.0: cart items get their own location; fill it once, from their cart.
+        $fill_cart_locations = $DB->tableExists(self::TABLE_CARTITEMS)
+            && !$DB->fieldExists(self::TABLE_CARTITEMS, 'locations_id');
+
         self::createTables($migration);
         self::upgradeTables($migration);
         $migration->executeMigration();
+
+        if ($fill_cart_locations) {
+            foreach ($DB->request(['SELECT' => ['id', 'locations_id'], 'FROM' => self::TABLE_CARTS]) as $cart) {
+                $DB->update(
+                    self::TABLE_CARTITEMS,
+                    ['locations_id' => (int) $cart['locations_id']],
+                    ['plugin_assetaudit_carts_id' => (int) $cart['id']]
+                );
+            }
+        }
 
         self::createDefaultConfig();
         if (self::installRights()) {
@@ -195,6 +212,7 @@ final class Install
             `date_counted` timestamp NULL DEFAULT NULL,
             `users_id_counter` int unsigned NOT NULL DEFAULT '0',
             `locations_id_counted` int unsigned NOT NULL DEFAULT '0',
+            `location_kept` tinyint NOT NULL DEFAULT '0',
             `method` varchar(32) DEFAULT NULL,
             `code` varchar(255) DEFAULT NULL,
             `in_transit` varchar(255) DEFAULT NULL,
@@ -246,11 +264,13 @@ final class Install
             `items_id` int unsigned NOT NULL DEFAULT '0',
             `code` varchar(255) DEFAULT NULL,
             `method` varchar(32) NOT NULL DEFAULT 'scan',
+            `locations_id` int unsigned NOT NULL DEFAULT '0',
             `message` text,
             `date_creation` timestamp NULL DEFAULT NULL,
             PRIMARY KEY (`id`),
             UNIQUE KEY `unicity` (`plugin_assetaudit_carts_id`, `itemtype`, `items_id`),
-            KEY `item` (`itemtype`, `items_id`)";
+            KEY `item` (`itemtype`, `items_id`),
+            KEY `locations_id` (`locations_id`)";
 
         $tables[self::TABLE_UNKNOWNCODES] = "
             `id` int {$sign} NOT NULL AUTO_INCREMENT,
@@ -326,6 +346,12 @@ final class Install
         $migration->addKey(self::TABLE_ACTIVESCOPES, ['entities_id', 'itemtype', 'types_id'], 'unicity_types', 'UNIQUE');
         $migration->dropKey(self::TABLE_ACTIVESCOPES, 'unicity');
         $migration->addField(self::TABLE_CONFIGS, 'scope_revision', 'int unsigned NOT NULL DEFAULT 0', ['after' => 'max_cart_items']);
+
+        // 1.2.0: optional location; each cart item keeps its own (SPEC §16). Existing cart items
+        // are given their cart's location in install(), after the migration ran.
+        $migration->addField(self::TABLE_CARTITEMS, 'locations_id', 'int unsigned NOT NULL DEFAULT 0', ['after' => 'method']);
+        $migration->addKey(self::TABLE_CARTITEMS, 'locations_id');
+        $migration->addField(self::TABLE_LINES, 'location_kept', 'tinyint NOT NULL DEFAULT 0', ['after' => 'locations_id_counted']);
     }
 
     private static function createDefaultConfig(): void

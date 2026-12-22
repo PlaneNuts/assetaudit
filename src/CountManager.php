@@ -28,6 +28,9 @@ use Toolbox;
  */
 final class CountManager
 {
+    /** Cart and cart item location 0: keep each item's current location (SPEC §16). */
+    public const KEEP_LOCATION = 0;
+
     public const METHOD_SCAN   = 'scan';
     public const METHOD_MANUAL = 'manual';
 
@@ -73,6 +76,16 @@ final class CountManager
      */
     public static function getLocationChoices(Audit $audit): array
     {
+        return array_map(static fn(array $location) => $location['name'], self::getLocationOptions($audit));
+    }
+
+    /**
+     * The same locations with their Code (SPEC §16: a scanned shelf label filters the dropdown).
+     *
+     * @return array<int, array{name: string, code: string}> locations_id => complete name, code
+     */
+    public static function getLocationOptions(Audit $audit): array
+    {
         /** @var \DBmysql $DB */
         global $DB;
 
@@ -98,13 +111,16 @@ final class CountManager
         $choices = [];
         foreach (
             $DB->request([
-                'SELECT' => ['id', 'completename'],
+                'SELECT' => ['id', 'completename', 'code'],
                 'FROM'   => Location::getTable(),
                 'WHERE'  => ['OR' => $or],
                 'ORDER'  => 'completename',
             ]) as $row
         ) {
-            $choices[(int) $row['id']] = (string) $row['completename'];
+            $choices[(int) $row['id']] = [
+                'name' => (string) $row['completename'],
+                'code' => trim((string) ($row['code'] ?? '')),
+            ];
         }
         return $choices;
     }
@@ -181,17 +197,15 @@ final class CountManager
     }
 
     /**
-     * Choose where the user is counting. Creates the cart on first use.
+     * Choose where the user is counting, for the items they scan next; 0 = keep each item's
+     * current location (SPEC §16). Creates the cart on first use.
      *
      * @throws AuditException
      */
     public static function setLocation(Audit $audit, int $locations_id): void
     {
-        /** @var \DBmysql $DB */
-        global $DB;
-
         self::checkCanCount($audit);
-        if (!isset(self::getLocationChoices($audit)[$locations_id])) {
+        if ($locations_id !== self::KEEP_LOCATION && !isset(self::getLocationChoices($audit)[$locations_id])) {
             throw new AuditException(__('Choose a location from the list.', 'assetaudit'));
         }
 
@@ -229,7 +243,7 @@ final class CountManager
     }
 
     /**
-     * The cart, or an error when no location was chosen yet.
+     * The user's cart, created (keeping locations) on the first scan when no location was chosen.
      *
      * @return array<string, mixed>
      * @throws AuditException
@@ -237,8 +251,16 @@ final class CountManager
     private static function requireCart(Audit $audit): array
     {
         $cart = self::getCart($audit);
-        if ($cart === null || (int) $cart['locations_id'] <= 0) {
-            throw new AuditException(__('Choose the location you are counting in first.', 'assetaudit'));
+        if ($cart === null) {
+            self::whileOpen($audit, static function () use ($audit): void {
+                if (self::getCart($audit) === null) {
+                    self::writeLocation($audit, self::KEEP_LOCATION);
+                }
+            });
+            $cart = self::getCart($audit);
+        }
+        if ($cart === null) {
+            throw new AuditException(__('This item could not be added to the audit.', 'assetaudit'));
         }
         return $cart;
     }
@@ -351,16 +373,41 @@ final class CountManager
         /** @var \DBmysql $DB */
         global $DB;
 
-        $carts_id = (int) $cart['id'];
-        $exists   = countElementsInTable(Install::TABLE_CARTITEMS, [
-            'plugin_assetaudit_carts_id' => $carts_id,
-            'itemtype'                   => $item::class,
-            'items_id'                   => (int) $item->getID(),
-        ]) > 0;
-        if ($exists) {
+        $carts_id     = (int) $cart['id'];
+        $locations_id = (int) $cart['locations_id'];
+        $name         = $item->getNameID(['forceid' => true]);
+        $existing     = $DB->request([
+            'SELECT' => ['id', 'locations_id'],
+            'FROM'   => Install::TABLE_CARTITEMS,
+            'WHERE'  => [
+                'plugin_assetaudit_carts_id' => $carts_id,
+                'itemtype'                   => $item::class,
+                'items_id'                   => (int) $item->getID(),
+            ],
+            'LIMIT'  => 1,
+        ])->current();
+        if ($existing) {
+            if ((int) $existing['locations_id'] === $locations_id) {
+                return [
+                    'status'  => 'notice',
+                    'message' => sprintf(__('%s is already in your cart.', 'assetaudit'), $name),
+                ];
+            }
+            // Scanned again at another shelf: the latest scan wins (SPEC §16).
+            self::whileOpen($audit, static fn() => $DB->update(
+                Install::TABLE_CARTITEMS,
+                ['locations_id' => $locations_id, 'message' => null],
+                ['id' => (int) $existing['id']]
+            ));
             return [
-                'status'  => 'notice',
-                'message' => sprintf(__('%s is already in your cart.', 'assetaudit'), $item->getNameID(['forceid' => true])),
+                'status'  => 'added',
+                'message' => $locations_id === self::KEEP_LOCATION
+                    ? sprintf(__('%s will keep its current location.', 'assetaudit'), $name)
+                    : sprintf(
+                        __('%1$s moved to %2$s in your cart.', 'assetaudit'),
+                        $name,
+                        Dropdown::getDropdownName('glpi_locations', $locations_id)
+                    ),
             ];
         }
 
@@ -379,6 +426,7 @@ final class CountManager
                 'items_id'                   => (int) $item->getID(),
                 'code'                       => $code,
                 'method'                     => $method,
+                'locations_id'               => $locations_id,
                 'date_creation'              => $_SESSION['glpi_currenttime'],
             ]));
         } catch (AuditException $e) {
@@ -387,13 +435,13 @@ final class CountManager
             // Same item scanned twice at once (UNIQUE cart + item): one row is enough.
             return [
                 'status'  => 'notice',
-                'message' => sprintf(__('%s is already in your cart.', 'assetaudit'), $item->getNameID(['forceid' => true])),
+                'message' => sprintf(__('%s is already in your cart.', 'assetaudit'), $name),
             ];
         }
 
         return [
             'status'  => 'added',
-            'message' => sprintf(__('%s added to your cart.', 'assetaudit'), $item->getNameID(['forceid' => true])),
+            'message' => sprintf(__('%s added to your cart.', 'assetaudit'), $name),
         ];
     }
 
@@ -446,7 +494,8 @@ final class CountManager
             $items = [];
             $lines = [];
             $transit = [];
-            $visible = array_keys(self::getLocationChoices($audit));
+            $choices = self::getLocationChoices($audit);
+            $visible = array_keys($choices);
             foreach ($by_type as $itemtype => $ids) {
                 $items[$itemtype]   = ItemLookup::getRows($itemtype, $ids);
                 $lines[$itemtype]   = self::getLines((int) $audit->getID(), $itemtype, array_keys($items[$itemtype]));
@@ -457,10 +506,15 @@ final class CountManager
                 $itemtype = (string) $row['itemtype'];
                 $items_id = (int) $row['items_id'];
                 $fields   = $items[$itemtype][$items_id] ?? null;
+                $target = (int) ($row['locations_id'] ?? 0);
                 $rows[] = [
                     'cartitems_id' => (int) $row['id'],
                     'method'       => (string) $row['method'],
                     'message'      => (string) ($row['message'] ?? ''),
+                    'target'       => $target === self::KEEP_LOCATION
+                        ? __('Keep current location', 'assetaudit')
+                        : ($choices[$target] ?? __('A location of another entity', 'assetaudit')),
+                    'keep'         => $target === self::KEEP_LOCATION,
                 ] + ($fields !== null
                     ? self::describeFields($itemtype, $fields, $lines[$itemtype][$items_id] ?? null, $transit[$itemtype][$items_id] ?? null, $visible)
                     // No longer in scope (moved, deleted…): shown without any of its data.
@@ -601,11 +655,11 @@ final class CountManager
         global $DB;
 
         self::checkCanCount($audit);
-        $cart = self::requireCart($audit);
-        $locations_id = (int) $cart['locations_id'];
-        if (!isset(self::getLocationChoices($audit)[$locations_id])) {
-            throw new AuditException(__('Choose a location from the list.', 'assetaudit'));
+        $cart = self::getCart($audit);
+        if ($cart === null) {
+            throw new AuditException(__('Your cart is empty. Scan items to add them.', 'assetaudit'));
         }
+        $choices = self::getLocationChoices($audit);
 
         $summary = ['counted' => 0, 'relocated' => 0, 'recounted' => 0, 'unchanged' => 0, 'warnings' => 0, 'failed' => 0];
         $items   = iterator_to_array($DB->request([
@@ -617,6 +671,11 @@ final class CountManager
         foreach ($items as $cart_item) {
             $DB->beginTransaction();
             try {
+                // Each item goes to the location active when it was scanned (SPEC §16).
+                $locations_id = (int) ($cart_item['locations_id'] ?? 0);
+                if ($locations_id !== self::KEEP_LOCATION && !isset($choices[$locations_id])) {
+                    throw new AuditException(__('This location is no longer available. Choose a location and scan the item again.', 'assetaudit'));
+                }
                 $result = self::submitItem($audit, $cart_item, $locations_id);
                 $DB->commit();
                 $summary[$result['outcome']]++;
@@ -721,8 +780,9 @@ final class CountManager
 
         $was_counted = (int) $line['is_counted'] === 1;
 
-        // Duplicate at the same location: nothing to do (SPEC §3 "Duplicate").
-        if ($was_counted && (int) $line['locations_id_counted'] === $locations_id) {
+        // Duplicate at the same location, or without a location: nothing to do (SPEC §3
+        // "Duplicate", §16: a recount that keeps the location never moves the item back).
+        if ($was_counted && ($locations_id === self::KEEP_LOCATION || (int) $line['locations_id_counted'] === $locations_id)) {
             $DB->delete(Install::TABLE_CARTITEMS, ['id' => (int) $cart_item['id']]);
             return ['outcome' => 'unchanged', 'relocated' => false, 'warnings' => []];
         }
@@ -765,7 +825,9 @@ final class CountManager
         $transit        = TransitInfo::getReferences($itemtype, [$items_id]);
         $transit_ref    = $transit[$items_id] ?? null;
 
-        if ($transit_ref !== null) {
+        if ($locations_id === self::KEEP_LOCATION) {
+            // Counted without a location (SPEC §16): the location is not touched.
+        } elseif ($transit_ref !== null) {
             $new_warnings[] = self::WARNING_IN_TRANSIT;
         } elseif ($prev_location !== $locations_id) {
             if (!self::isLocationVisibleFrom($locations_id, (int) $item->fields['entities_id'])) {
@@ -795,7 +857,8 @@ final class CountManager
             'is_counted'             => 1,
             'date_counted'           => $now,
             'users_id_counter'       => (int) Session::getLoginUserID(),
-            'locations_id_counted'   => $locations_id,
+            'locations_id_counted'   => $locations_id === self::KEEP_LOCATION ? $prev_location : $locations_id,
+            'location_kept'          => (int) ($locations_id === self::KEEP_LOCATION),
             'method'                 => (string) $cart_item['method'],
             'code'                   => $cart_item['code'],
             'in_transit'             => $transit_ref,
@@ -945,6 +1008,7 @@ final class CountManager
             'date_counted'           => null,
             'users_id_counter'       => 0,
             'locations_id_counted'   => 0,
+            'location_kept'          => 0,
             'method'                 => null,
             'code'                   => null,
             'in_transit'             => null,

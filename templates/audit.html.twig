@@ -172,38 +172,34 @@
                 <h3 class="card-title"><i class="ti ti-barcode me-2"></i>{{ __('Count', 'assetaudit') }}</h3>
             </div>
             <div class="card-body">
-                {% if locations is empty %}
-                    <div class="alert alert-warning mb-0">{{ __('No location is available in the entities of this audit you work in.', 'assetaudit') }}</div>
-                {% else %}
                     <div class="row g-3">
                         <div class="col-md-4">
-                            <label class="form-label required" for="assetaudit-location">{{ __('Where are you counting?', 'assetaudit') }}</label>
+                            <label class="form-label" for="assetaudit-location">{{ __('Where are you counting?', 'assetaudit') }}</label>
+                            {# Searchable (select2 in assetaudit.js): a scanned shelf label filters on its code (SPEC §16). #}
                             <select class="form-select" id="assetaudit-location">
-                                <option value="0">{{ __('Choose a location', 'assetaudit') }}</option>
-                                {% for id, label in locations %}
-                                    <option value="{{ id }}">{{ label }}</option>
+                                <option value="0" data-code="">{{ __("Keep each item's current location", 'assetaudit') }}</option>
+                                {% for id, location in locations %}
+                                    <option value="{{ id }}" data-code="{{ location.code }}">{{ location.code is not empty ? location.name ~ ' (' ~ location.code ~ ')' : location.name }}</option>
                                 {% endfor %}
                             </select>
-                            <div class="form-text">{{ __('Counted items get this location. You can change it between scans; it applies when you submit.', 'assetaudit') }}</div>
+                            <div class="form-text">{{ __('Click here and scan a shelf label, or type to search. Applies to the items you scan next.', 'assetaudit') }}</div>
                         </div>
                         <div class="col-md-4">
                             <label class="form-label" for="assetaudit-scan">{{ __('Scan', 'assetaudit') }}</label>
                             <input type="text" class="form-control" id="assetaudit-scan" autocomplete="off" maxlength="255"
-                                   placeholder="{{ __('Scan or type a serial or inventory number, then Enter', 'assetaudit') }}" disabled>
+                                   placeholder="{{ __('Scan or type a serial or inventory number, then Enter', 'assetaudit') }}">
                         </div>
                         <div class="col-md-4">
                             <label class="form-label" for="assetaudit-search">{{ __('Find by name or ID', 'assetaudit') }}</label>
                             <input type="search" class="form-control" id="assetaudit-search" autocomplete="off" maxlength="255"
-                                   placeholder="{{ __('For damaged or missing labels', 'assetaudit') }}" disabled>
+                                   placeholder="{{ __('For damaged or missing labels', 'assetaudit') }}">
                         </div>
                         <div class="col-12">
                             <div id="assetaudit-message" class="small" aria-live="polite"></div>
                             <div id="assetaudit-choices" class="mt-2" hidden></div>
                         </div>
                     </div>
-                {% endif %}
             </div>
-            {% if locations is not empty %}
                 <div class="table-responsive">
                     <table class="table table-sm card-table mb-0">
                         <thead>
@@ -214,6 +210,7 @@
                                 <th>{{ __('Serial number') }}</th>
                                 <th>{{ __('Inventory number') }}</th>
                                 <th>{{ __('Current location', 'assetaudit') }}</th>
+                                <th>{{ __('Counted in', 'assetaudit') }}</th>
                                 <th></th>
                                 <th></th>
                             </tr>
@@ -227,12 +224,11 @@
                         <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="id" value="{{ audit.id }}">
                         <button type="submit" name="submit" value="1" class="btn btn-primary" id="assetaudit-submit" disabled
-                                data-assetaudit-confirm="{{ __('Count the items of your cart? Their date of last physical inventory is set to today and their location to the one you chose.', 'assetaudit') }}">
+                                data-assetaudit-confirm="{{ __('Count the items of your cart? Their date of last physical inventory is set to today, and each item gets the location shown in its Counted in column.', 'assetaudit') }}">
                             <i class="ti ti-check"></i><span>{{ __('Submit cart', 'assetaudit') }}</span>
                         </button>
                     </form>
                 </div>
-            {% endif %}
         </div>
     {% endif %}
 
@@ -420,6 +416,9 @@
                                     {% endif %}
                                     {% if row.relocated %}
                                         <span class="badge bg-blue-lt">{{ __('Relocated', 'assetaudit') }}</span>
+                                    {% endif %}
+                                    {% if row.location_kept %}
+                                        <span class="badge bg-secondary-lt">{{ __('Location kept', 'assetaudit') }}</span>
                                     {% endif %}
                                     {% if row.moved_count > 0 %}
                                         <span class="badge bg-yellow-lt">{{ __('Recounted elsewhere (%d)', 'assetaudit')|format(row.moved_count) }}</span>

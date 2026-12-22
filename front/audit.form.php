@@ -334,7 +334,7 @@ TemplateRenderer::getInstance()->display('@assetaudit/audit.html.twig', [
     'pending_carts'  => $is_open && $can_close ? AuditManager::getPendingCarts($audits_id) : [],
     'interrupted'    => $interrupted,
     'frozen'         => $frozen,
-    'locations'      => $can_count ? CountManager::getLocationChoices($audit) : [],
+    'locations'      => $can_count ? CountManager::getLocationOptions($audit) : [],
     'cart_url'       => $CFG_GLPI['root_doc'] . '/plugins/assetaudit/ajax/cart.php',
     'warning_labels' => CountManager::getWarningLabels(),
     'summary'        => $summary,

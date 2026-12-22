@@ -7,7 +7,7 @@ physical inventory** set to today and its **location** corrected. While counting
 remains (downloadable); on completion, the variances.
 
 - GLPI 11.0.x (tested target: 11.0.14), PHP 8.2+
-- Status: **1.1.0**: start (optionally limited to some types), count, undo, complete, reopen, results and downloads.
+- Status: **1.2.0**: start (optionally limited to some types), count (optionally recording shelves), undo, complete, reopen, results and downloads.
 
 ## Install
 
@@ -58,15 +58,24 @@ as remaining.
 
 ## Counting
 
-On an open audit (Count right), choose the location you are counting in, then scan items (or
-find them by name or ID) into your cart and **Submit cart**. Your cart is kept on the server until
-you submit it. For each counted item:
+On an open audit (Count right), scan items (or find them by name or ID) into your cart and
+**Submit cart**. Your cart is kept on the server until you submit it.
+
+*Where are you counting?* is optional. Left on **Keep each item's current location**, counting
+only sets the inventory date. To record where items are stored, choose a location first: the list
+is searchable, and shows each location's **Code** in brackets, so you can click it and scan a
+shelf label (an exact code match is selected by the scanner's Enter). Each item in the cart keeps
+the location chosen when it was scanned (see the *Counted in* column), so you can scan shelf A
+and its items, then shelf B and its items, and submit once. Give your shelves and racks a
+**Code** under *Setup > Dropdowns > Locations* to use this.
+
+For each counted item:
 
 - its *Date of last physical inventory* (financial information) is set to today; the financial
   information record is created if the item has none;
-- its location is set to the one you chose, if different. On items managed by automatic
-  inventory, GLPI then **locks the location field** (as for any manual edit), so the agent and
-  location rules no longer change it. Asset business rules run as on a manual edit.
+- if a location was chosen and differs, the item's location is set to it. On items managed by
+  automatic inventory, GLPI then **locks the location field** (as for any manual edit), so the
+  agent and location rules no longer change it. Asset business rules run as on a manual edit.
 
 Items not on the expected list are counted as *unexpected*; codes that match nothing are kept as
 *unknown codes*. An item counted twice keeps the newest location. Items in transit keep their

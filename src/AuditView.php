@@ -62,9 +62,17 @@ final class AuditView
     private function getUnknownCriteria(): array
     {
         $locations = $this->getVisibleLocations();
+        $or        = [['locations_id' => $locations === [] ? [-1] : $locations]];
+        // Scanned with "keep each item's current location" (SPEC §16): no location ties the code
+        // to an entity, so only its scanner and users covering the whole audit see it.
+        $no_location = ['locations_id' => 0];
+        if (array_diff($this->audit_entities, $this->scope) !== []) {
+            $no_location['users_id'] = (int) Session::getLoginUserID();
+        }
+        $or[] = $no_location;
         return [
             'plugin_assetaudit_audits_id' => $this->audits_id,
-            'locations_id'                => $locations === [] ? [-1] : $locations,
+            'OR'                          => $or,
         ];
     }
 
@@ -347,6 +355,7 @@ final class AuditView
                 'method'            => (string) ($line['method'] ?? ''),
                 'moved_count'       => (int) $line['moved_count'],
                 'relocated'         => $line['written_locations_id'] !== null,
+                'location_kept'     => (int) ($line['location_kept'] ?? 0) === 1,
                 'prev_location'     => self::getLocationName((int) $line['prev_locations_id']),
                 'counted_in_transit' => (string) ($line['in_transit'] ?? ''),
                 'warnings'          => self::decodeWarnings($line['warnings'] ?? null),

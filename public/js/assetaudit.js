@@ -134,7 +134,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const counter    = document.getElementById('assetaudit-cart-count');
     const submit     = document.getElementById('assetaudit-submit');
     if (location === null || tbody === null) {
-        return; // no location available: nothing to drive
+        return;
     }
 
     const strings   = JSON.parse(card.dataset.strings);
@@ -200,17 +200,14 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
         if (String(cart.locations_id) !== location.value) {
-            location.value = String(cart.locations_id);
+            setLocationValue(String(cart.locations_id));
         }
-        const ready = Number(cart.locations_id) > 0;
-        scan.disabled = !ready;
-        search.disabled = !ready;
 
         tbody.replaceChildren();
         if (cart.rows.length === 0) {
             const tr = document.createElement('tr');
             const td = cell(tr, strings.empty);
-            td.colSpan = 8;
+            td.colSpan = 9;
             td.className = 'text-muted';
             tbody.appendChild(tr);
         }
@@ -222,6 +219,10 @@ document.addEventListener('DOMContentLoaded', () => {
             cell(tr, item.serial);
             cell(tr, item.otherserial);
             cell(tr, item.location || '');
+            const target = cell(tr, item.target || '');
+            if (item.keep) {
+                target.className = 'text-muted fst-italic';
+            }
             const flags = cell(tr, '');
             if (item.method === 'manual') {
                 flags.appendChild(badge(strings.manual, 'secondary'));
@@ -256,7 +257,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         counter.textContent = strings.count.replace('%s', String(cart.rows.length));
-        submit.disabled = !ready || cart.rows.length === 0;
+        submit.disabled = cart.rows.length === 0;
     };
 
     const showChoices = (title, matches, method, code) => {
@@ -328,9 +329,75 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const failed = () => showMessage(strings.error, 'error');
 
-    location.addEventListener('change', () => {
+    /*
+     * Location dropdown (SPEC §16): searchable with GLPI's select2 when available. Options read
+     * "Complete name (CODE)"; the search matches name or code, and an exact code match comes
+     * first, so a scanned shelf label followed by the scanner's Enter selects that location.
+     */
+    const jq = window.jQuery;
+    const hasSelect2 = typeof jq === 'function' && typeof jq.fn.select2 === 'function';
+    const codeOf = (data) => ((data.element && data.element.dataset.code) || '').toLowerCase();
+    let lastTerm = '';
+
+    const setLocationValue = (value) => {
+        location.value = value;
+        if (hasSelect2) {
+            // Namespaced: refreshes the select2 display without firing the change handler below.
+            jq(location).trigger('change.select2');
+        }
+    };
+
+    const locationChanged = () => {
         enqueue({action: 'location', locations_id: location.value}).then(handle, failed);
-    });
+        // After choosing a shelf, the next scan is an item.
+        setTimeout(() => scan.focus(), 0);
+    };
+
+    if (hasSelect2) {
+        const $location = jq(location);
+        $location.select2({
+            width: '100%',
+            dropdownAutoWidth: true,
+            matcher: (params, data) => {
+                const term = (params.term || '').trim().toLowerCase();
+                lastTerm = term;
+                if (term === '') {
+                    return data;
+                }
+                const text = (data.text || '').toLowerCase();
+                return text.includes(term) || codeOf(data).includes(term) ? data : null;
+            },
+            sorter: (results) => {
+                if (lastTerm === '') {
+                    return results;
+                }
+                const exact = results.filter((data) => codeOf(data) === lastTerm);
+                return exact.concat(results.filter((data) => codeOf(data) !== lastTerm));
+            },
+        });
+        $location.on('change', locationChanged);
+
+        // select2 4.0 doesn't open on typing: open it on the first character and keep that
+        // character, so a scanner works on the focused dropdown without a click.
+        const select2 = $location.data('select2');
+        if (select2 && select2.$container) {
+            select2.$container.on('keydown', '.select2-selection', (event) => {
+                const key = event.key || '';
+                if (key.length !== 1 || event.ctrlKey || event.altKey || event.metaKey || select2.isOpen()) {
+                    return;
+                }
+                event.preventDefault();
+                $location.select2('open');
+                const field = select2.$dropdown ? select2.$dropdown.find('.select2-search__field').get(0) : null;
+                if (field) {
+                    field.value += key;
+                    field.dispatchEvent(new Event('input', {bubbles: true}));
+                }
+            });
+        }
+    } else {
+        location.addEventListener('change', locationChanged);
+    }
 
     scan.addEventListener('keydown', (event) => {
         if (event.key !== 'Enter') {
